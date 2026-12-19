@@ -47,21 +47,34 @@ def saltar_a_benchmark(nombre_juego: str):
 
 
 # ==========================================================
-# ESTILO RETRO ARCADE & PIXEL ART (16-BIT CRT + TACTILE KEYS)
+# ESTILO RETRO ARCADE & PIXEL ART (CONTRASTE REVISADO)
 # ==========================================================
 st.markdown(
     """
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap');
 
-    /* Mueble arcade exterior azul noche con rejilla pixelada */
+    :root {
+        --bg-main: #12152E;
+        --bg-panel: #090B1A;
+        --bg-panel-2: #161B3D;
+        --text-main: #F4F6FF;
+        --text-soft: #B8C4F5;
+        --accent-cyan: #05D9E8;
+        --accent-pink: #FF2A6D;
+        --accent-gold: #FFD700;
+        --accent-green: #39FF14;
+        --ink-dark: #060712;
+    }
+
+    /* Fondo principal */
     .stApp {
-        background-color: #12152E !important;
+        background-color: var(--bg-main) !important;
         background-image:
-            linear-gradient(rgba(5, 217, 232, 0.06) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(5, 217, 232, 0.06) 1px, transparent 1px) !important;
+            linear-gradient(rgba(5, 217, 232, 0.05) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(5, 217, 232, 0.05) 1px, transparent 1px) !important;
         background-size: 24px 24px !important;
-        color: #F4F6FF !important;
+        color: var(--text-main) !important;
         font-family: 'VT323', monospace !important;
         font-size: 1.18rem !important;
     }
@@ -75,6 +88,7 @@ st.markdown(
         letter-spacing: normal !important;
         text-transform: none !important;
         flex-shrink: 0 !important;
+        color: var(--accent-cyan) !important;
     }
 
     /* Eliminar sidebar */
@@ -84,18 +98,18 @@ st.markdown(
     }
 
     header[data-testid="stHeader"] {
-        background-color: #12152E !important;
-        border-bottom: 4px solid #05D9E8 !important;
+        background-color: var(--bg-main) !important;
+        border-bottom: 4px solid var(--accent-cyan) !important;
     }
 
-    /* Jerarquía tipográfica 8/16 bits */
+    /* Títulos */
     h1, h2, h3 {
         font-family: 'Press Start 2P', monospace !important;
         font-size: 1.05rem !important;
         line-height: 1.55 !important;
         text-transform: uppercase !important;
-        color: #FFD700 !important;
-        text-shadow: 3px 3px 0px #060712 !important;
+        color: var(--accent-gold) !important;
+        text-shadow: 3px 3px 0px var(--ink-dark) !important;
         margin-top: 0.4rem !important;
         margin-bottom: 0.9rem !important;
     }
@@ -104,49 +118,51 @@ st.markdown(
         font-size: 0.72rem !important;
         line-height: 1.5 !important;
         text-transform: uppercase !important;
-        color: #05D9E8 !important;
-        text-shadow: 2px 2px 0px #060712 !important;
+        color: var(--accent-cyan) !important;
+        text-shadow: 2px 2px 0px var(--ink-dark) !important;
     }
 
-    /* Textos generales y etiquetas con alto contraste */
+    /* Textos de contenido (sin pisar botones ni badges) */
     .stMarkdown p,
     .stMarkdown li,
     div[data-testid="stText"],
     div[data-testid="stSpinner"] p {
         font-family: 'VT323', monospace !important;
         font-size: 1.24rem !important;
-        line-height: 1.4 !important;
-        color: #F4F6FF !important;
+        line-height: 1.45 !important;
+        color: var(--text-main) !important;
     }
     .stMarkdown strong {
-        color: #FFD700 !important;
+        color: var(--accent-gold) !important;
     }
     div[data-testid="stCaptionContainer"],
     div[data-testid="stCaptionContainer"] p {
         font-family: 'VT323', monospace !important;
-        font-size: 1.08rem !important;
+        font-size: 1.1rem !important;
         color: #9EEAF9 !important;
     }
 
+    /* Etiquetas de formularios */
     div[data-testid="stWidgetLabel"] label,
     div[data-testid="stWidgetLabel"] p,
-    div[data-testid="stCheckbox"] label p {
+    div[data-testid="stCheckbox"] label p,
+    div[data-testid="stToggle"] label p {
         font-family: 'Press Start 2P', monospace !important;
         font-size: 0.62rem !important;
         line-height: 1.5 !important;
-        color: #05D9E8 !important;
+        color: var(--accent-cyan) !important;
         text-transform: uppercase !important;
     }
 
-    /* Marquesina CRT superior del mueble Arcade */
+    /* Marquesina CRT superior */
     .crt-marquee {
         position: relative;
         background: linear-gradient(180deg, #1E1344 0%, #0B0D1E 100%);
-        border: 4px solid #05D9E8;
+        border: 4px solid var(--accent-cyan);
         box-shadow:
-            inset 0 0 0 4px #060712,
-            inset 0 0 28px rgba(5, 217, 232, 0.28),
-            6px 6px 0px #060712;
+            inset 0 0 0 4px var(--ink-dark),
+            inset 0 0 28px rgba(5, 217, 232, 0.25),
+            6px 6px 0px var(--ink-dark);
         padding: 18px 22px;
         margin-bottom: 20px;
         overflow: hidden;
@@ -157,8 +173,8 @@ st.markdown(
         inset: 0;
         background: repeating-linear-gradient(
             0deg,
-            rgba(0, 0, 0, 0.26) 0px,
-            rgba(0, 0, 0, 0.26) 2px,
+            rgba(0, 0, 0, 0.22) 0px,
+            rgba(0, 0, 0, 0.22) 2px,
             transparent 2px,
             transparent 4px
         );
@@ -172,7 +188,7 @@ st.markdown(
         gap: 10px;
         font-family: 'Press Start 2P', monospace;
         font-size: 0.58rem;
-        color: #39FF14;
+        color: var(--accent-green);
         border-bottom: 3px dashed #363D73;
         padding-bottom: 10px;
         margin-bottom: 14px;
@@ -181,8 +197,8 @@ st.markdown(
         display: inline-block;
         width: 10px;
         height: 10px;
-        background-color: #FFD700;
-        box-shadow: 2px 2px 0px #FF2A6D;
+        background-color: var(--accent-gold);
+        box-shadow: 2px 2px 0px var(--accent-pink);
         margin-right: 8px;
     }
     .crt-title-row {
@@ -196,15 +212,15 @@ st.markdown(
         font-family: 'Press Start 2P', monospace;
         font-size: 1.45rem;
         line-height: 1.35;
-        color: #FFD700;
-        text-shadow: 3px 3px 0px #FF2A6D, 6px 6px 0px #060712;
+        color: var(--accent-gold);
+        text-shadow: 3px 3px 0px var(--accent-pink), 6px 6px 0px var(--ink-dark);
         margin: 0;
     }
     .crt-insert-coin {
-        background-color: #FF2A6D;
+        background-color: var(--accent-pink);
         color: #FFFFFF;
         border: 3px solid #FFFFFF;
-        box-shadow: 4px 4px 0px #060712;
+        box-shadow: 4px 4px 0px var(--ink-dark);
         font-family: 'Press Start 2P', monospace;
         font-size: 0.62rem;
         padding: 7px 12px;
@@ -213,11 +229,11 @@ st.markdown(
     .crt-sub {
         font-family: 'VT323', monospace;
         font-size: 1.28rem;
-        color: #E0E7FF;
+        color: #E6ECFF;
         margin: 10px 0 0 0;
     }
 
-    /* Botonera Arcade con relieve táctil 3D para navegación */
+    /* Botonera Arcade de navegación */
     div[role="radiogroup"] {
         display: flex !important;
         flex-direction: row !important;
@@ -232,33 +248,34 @@ st.markdown(
         border-right: 3px solid #090B1A !important;
         border-bottom: 6px solid #090B1A !important;
         border-radius: 0px !important;
-        box-shadow: 4px 4px 0px #060712 !important;
+        box-shadow: 4px 4px 0px var(--ink-dark) !important;
         padding: 10px 14px !important;
         margin: 0 !important;
         cursor: pointer !important;
-        transition: transform 0.06s steps(2) !important;
     }
-    div[role="radiogroup"] > label p {
+    div[role="radiogroup"] > label p,
+    div[role="radiogroup"] > label span {
         font-family: 'Press Start 2P', monospace !important;
         font-size: 0.62rem !important;
         line-height: 1.4 !important;
-        color: #F4F6FF !important;
+        color: var(--text-main) !important;
     }
     div[role="radiogroup"] > label:hover {
         background-color: #2E3670 !important;
     }
     div[role="radiogroup"] > label:has(input:checked) {
-        background-color: #FF2A6D !important;
+        background-color: var(--accent-pink) !important;
         border-top: 3px solid #FF8FB3 !important;
         border-left: 3px solid #FF8FB3 !important;
         border-right: 3px solid #6B0024 !important;
         border-bottom: 3px solid #6B0024 !important;
         transform: translate(3px, 3px) !important;
-        box-shadow: 1px 1px 0px #060712 !important;
+        box-shadow: 1px 1px 0px var(--ink-dark) !important;
     }
-    div[role="radiogroup"] > label:has(input:checked) p {
-        color: #FFD700 !important;
-        text-shadow: 2px 2px 0px #060712 !important;
+    div[role="radiogroup"] > label:has(input:checked) p,
+    div[role="radiogroup"] > label:has(input:checked) span {
+        color: var(--accent-gold) !important;
+        text-shadow: 2px 2px 0px var(--ink-dark) !important;
     }
     div[role="radiogroup"] > label > div:first-child {
         display: none !important;
@@ -267,16 +284,17 @@ st.markdown(
     /* Monitores CRT individuales para KPIs */
     div[data-testid="stMetric"] {
         background: radial-gradient(circle at center, #14193B 0%, #090B1A 100%) !important;
-        border: 3px solid #05D9E8 !important;
+        border: 3px solid var(--accent-cyan) !important;
         border-radius: 0px !important;
         box-shadow:
-            inset 0 0 0 3px #060712,
-            inset 0 0 18px rgba(5, 217, 232, 0.22),
-            5px 5px 0px #060712 !important;
+            inset 0 0 0 3px var(--ink-dark),
+            inset 0 0 18px rgba(5, 217, 232, 0.2),
+            5px 5px 0px var(--ink-dark) !important;
         padding: 14px 16px !important;
     }
     div[data-testid="stMetric"] label,
-    div[data-testid="stMetricLabel"] p {
+    div[data-testid="stMetricLabel"] p,
+    div[data-testid="stMetricLabel"] div {
         font-family: 'Press Start 2P', monospace !important;
         font-size: 0.56rem !important;
         line-height: 1.45 !important;
@@ -288,18 +306,18 @@ st.markdown(
         font-family: 'Press Start 2P', monospace !important;
         font-size: 1.05rem !important;
         line-height: 1.45 !important;
-        color: #FFD700 !important;
-        text-shadow: 2px 2px 0px #FF2A6D !important;
+        color: var(--accent-gold) !important;
+        text-shadow: 2px 2px 0px var(--accent-pink) !important;
         margin-top: 4px !important;
     }
     div[data-testid="stMetricDelta"],
     div[data-testid="stMetricDelta"] div {
         font-family: 'VT323', monospace !important;
         font-size: 1.15rem !important;
-        color: #39FF14 !important;
+        color: var(--accent-green) !important;
     }
     div[data-testid="stMetricDelta"] svg {
-        fill: #39FF14 !important;
+        fill: var(--accent-green) !important;
     }
 
     /* Pestañas estilo selector de nivel */
@@ -309,41 +327,41 @@ st.markdown(
         font-size: 0.64rem !important;
         line-height: 1.4 !important;
         text-transform: uppercase !important;
-        color: #9EEAF9 !important;
+        color: #B8C4F5 !important;
     }
     button[data-baseweb="tab"][aria-selected="true"],
     button[data-baseweb="tab"][aria-selected="true"] p {
-        color: #FFD700 !important;
-        text-shadow: 2px 2px 0px #FF2A6D !important;
+        color: var(--accent-gold) !important;
+        text-shadow: 2px 2px 0px var(--accent-pink) !important;
     }
     div[data-baseweb="tab-highlight"] {
-        background-color: #FFD700 !important;
+        background-color: var(--accent-gold) !important;
         height: 4px !important;
     }
 
-    /* Cartucho / Pantalla CRT de ficha de juego */
+    /* Cartucho / Ficha de juego */
     .crt-cartridge {
         position: relative;
         background: linear-gradient(180deg, #121636 0%, #090B1A 100%) !important;
-        color: #F4F6FF !important;
-        border: 4px solid #FF2A6D;
+        color: var(--text-main) !important;
+        border: 4px solid var(--accent-pink);
         box-shadow:
-            inset 0 0 0 3px #060712,
-            6px 6px 0px #060712;
+            inset 0 0 0 3px var(--ink-dark),
+            6px 6px 0px var(--ink-dark);
         padding: 16px 18px;
         margin: 10px 0 16px 0;
     }
     .crt-cartridge p {
         font-family: 'VT323', monospace !important;
         font-size: 1.2rem !important;
-        color: #E0E7FF !important;
+        color: #E6ECFF !important;
     }
     .pixel-badge {
         display: inline-block;
         font-family: 'Press Start 2P', monospace;
         background-color: #1D2352;
-        color: #05D9E8 !important;
-        border: 2px solid #05D9E8;
+        color: var(--accent-cyan) !important;
+        border: 2px solid var(--accent-cyan);
         padding: 4px 8px;
         font-size: 0.54rem;
         line-height: 1.4;
@@ -351,8 +369,8 @@ st.markdown(
     }
     .pixel-badge-gold {
         background-color: #362900;
-        color: #FFD700 !important;
-        border-color: #FFD700;
+        color: var(--accent-gold) !important;
+        border-color: var(--accent-gold);
     }
     .crt-specs {
         display: grid;
@@ -363,11 +381,11 @@ st.markdown(
         border-top: 3px dashed #363D73;
         font-family: 'VT323', monospace;
         font-size: 1.18rem;
-        color: #F4F6FF !important;
+        color: var(--text-main) !important;
     }
     .crt-k {
         font-family: 'Press Start 2P', monospace;
-        color: #FF2A6D !important;
+        color: var(--accent-pink) !important;
         font-size: 0.54rem;
         line-height: 1.5;
         text-transform: uppercase;
@@ -375,15 +393,15 @@ st.markdown(
         margin-bottom: 2px;
     }
 
-    /* Botón Start Principal */
+    /* Botón Start Principal (magenta -> blanco siempre) */
     button[kind="primary"] {
-        background-color: #FF2A6D !important;
+        background-color: var(--accent-pink) !important;
         border-top: 3px solid #FF8FB3 !important;
         border-left: 3px solid #FF8FB3 !important;
         border-right: 3px solid #6B0024 !important;
         border-bottom: 6px solid #6B0024 !important;
         border-radius: 0px !important;
-        box-shadow: 4px 4px 0px #060712 !important;
+        box-shadow: 4px 4px 0px var(--ink-dark) !important;
         color: #FFFFFF !important;
         font-family: 'Press Start 2P', monospace !important;
         font-size: 0.66rem !important;
@@ -391,11 +409,12 @@ st.markdown(
         padding: 10px 16px !important;
         text-transform: uppercase !important;
     }
-    button[kind="primary"] p {
+    button[kind="primary"] p,
+    button[kind="primary"] span:not([data-testid="stIconMaterial"]) {
         font-family: 'Press Start 2P', monospace !important;
         font-size: 0.66rem !important;
         color: #FFFFFF !important;
-        text-shadow: 2px 2px 0px #060712 !important;
+        text-shadow: 2px 2px 0px var(--ink-dark) !important;
     }
     button[kind="primary"]:hover {
         background-color: #FF427F !important;
@@ -405,16 +424,16 @@ st.markdown(
         border-bottom-width: 3px !important;
     }
 
-    /* Botones secundarios y descarga */
+    /* Botones secundarios y descarga (cian/oro -> texto negro SIEMPRE) */
     button[kind="secondary"],
     div[data-testid="stDownloadButton"] button {
-        background-color: #05D9E8 !important;
+        background-color: var(--accent-cyan) !important;
         border-top: 3px solid #9BF6FF !important;
         border-left: 3px solid #9BF6FF !important;
         border-right: 3px solid #005F6B !important;
         border-bottom: 6px solid #005F6B !important;
         border-radius: 0px !important;
-        box-shadow: 4px 4px 0px #060712 !important;
+        box-shadow: 4px 4px 0px var(--ink-dark) !important;
         color: #060712 !important;
         font-family: 'Press Start 2P', monospace !important;
         font-size: 0.6rem !important;
@@ -422,14 +441,18 @@ st.markdown(
         padding: 9px 14px !important;
     }
     button[kind="secondary"] p,
-    div[data-testid="stDownloadButton"] button p {
+    button[kind="secondary"] span:not([data-testid="stIconMaterial"]),
+    div[data-testid="stDownloadButton"] button p,
+    div[data-testid="stDownloadButton"] button span:not([data-testid="stIconMaterial"]) {
         font-family: 'Press Start 2P', monospace !important;
         font-size: 0.6rem !important;
         color: #060712 !important;
+        font-weight: 700 !important;
+        text-shadow: none !important;
     }
     button[kind="secondary"]:hover,
     div[data-testid="stDownloadButton"] button:hover {
-        background-color: #FFD700 !important;
+        background-color: var(--accent-gold) !important;
         border-top-color: #FFF3A1 !important;
         border-left-color: #FFF3A1 !important;
         border-right-color: #806600 !important;
@@ -441,36 +464,40 @@ st.markdown(
         border-bottom-width: 3px !important;
     }
 
-    /* Inputs, Selectboxes, Multiselects y Textareas */
+    /* Inputs, Selectboxes, Multiselects y Textareas (fondo oscuro sólido) */
     div[data-baseweb="select"] > div,
     div[data-baseweb="input"] > div,
+    div[data-baseweb="base-input"],
     div[data-baseweb="base-input"] > input,
     textarea {
-        background-color: #090B1A !important;
-        border: 3px solid #05D9E8 !important;
+        background-color: var(--bg-panel) !important;
+        border: 3px solid var(--accent-cyan) !important;
         border-radius: 0px !important;
-        box-shadow: 3px 3px 0px #060712 !important;
-        color: #F4F6FF !important;
+        box-shadow: 3px 3px 0px var(--ink-dark) !important;
+        color: var(--text-main) !important;
         font-family: 'VT323', monospace !important;
         font-size: 1.2rem !important;
     }
     div[data-baseweb="select"] span:not([data-testid="stIconMaterial"]),
-    div[data-baseweb="select"] div,
-    input {
-        color: #F4F6FF !important;
+    div[data-baseweb="select"] input,
+    input,
+    textarea {
+        color: var(--text-main) !important;
+        -webkit-text-fill-color: var(--text-main) !important;
         font-family: 'VT323', monospace !important;
         font-size: 1.2rem !important;
     }
     input::placeholder,
     textarea::placeholder {
-        color: #7D88B8 !important;
+        color: #8E9AD1 !important;
+        -webkit-text-fill-color: #8E9AD1 !important;
         opacity: 1 !important;
     }
 
     /* Etiquetas seleccionadas dentro de multiselect */
     span[data-baseweb="tag"] {
-        background-color: #FF2A6D !important;
-        border: 2px solid #FFD700 !important;
+        background-color: var(--accent-pink) !important;
+        border: 2px solid var(--accent-gold) !important;
         border-radius: 0px !important;
     }
     span[data-baseweb="tag"] span:not([data-testid="stIconMaterial"]),
@@ -481,155 +508,100 @@ st.markdown(
         font-size: 1.1rem !important;
     }
 
-    /* Menús desplegables abiertos */
+    /* Menús desplegables abiertos (siempre fondo oscuro sólido + texto claro) */
     div[data-baseweb="popover"],
-    ul[data-baseweb="menu"] {
-        background-color: #090B1A !important;
-        border: 3px solid #05D9E8 !important;
+    div[data-baseweb="popover"] > div,
+    ul[data-baseweb="menu"],
+    ul[role="listbox"] {
+        background-color: var(--bg-panel) !important;
+        border: 3px solid var(--accent-cyan) !important;
         border-radius: 0px !important;
+        color: var(--text-main) !important;
     }
-    li[role="option"] {
-        background-color: #090B1A !important;
-        color: #F4F6FF !important;
+    li[role="option"],
+    ul[data-baseweb="menu"] li {
+        background-color: var(--bg-panel) !important;
+        color: var(--text-main) !important;
         font-family: 'VT323', monospace !important;
         font-size: 1.2rem !important;
     }
     li[role="option"]:hover,
-    li[role="option"][aria-selected="true"] {
-        background-color: #FF2A6D !important;
-        color: #FFD700 !important;
+    li[role="option"][aria-selected="true"],
+    ul[data-baseweb="menu"] li:hover {
+        background-color: var(--accent-pink) !important;
+        color: var(--accent-gold) !important;
     }
 
     /* Botones + / - de number_input */
     button[data-testid="stNumberInputStepDown"],
     button[data-testid="stNumberInputStepUp"] {
         background-color: #1D2352 !important;
-        color: #FFD700 !important;
+        color: var(--accent-gold) !important;
         border-radius: 0px !important;
     }
     button[data-testid="stNumberInputStepDown"] svg,
     button[data-testid="stNumberInputStepUp"] svg {
-        fill: #FFD700 !important;
+        fill: var(--accent-gold) !important;
     }
 
     /* Módulos expandibles */
     details {
         background-color: #0D1026 !important;
-        border: 3px solid #05D9E8 !important;
+        border: 3px solid var(--accent-cyan) !important;
         border-radius: 0px !important;
-        box-shadow: 4px 4px 0px #060712 !important;
+        box-shadow: 4px 4px 0px var(--ink-dark) !important;
     }
     details summary {
         display: flex !important;
         align-items: center !important;
         gap: 10px !important;
-        color: #FFD700 !important;
+        color: var(--accent-gold) !important;
+        background-color: #14193B !important;
     }
-    details summary p {
-        color: #FFD700 !important;
+    details summary p,
+    details summary span:not([data-testid="stIconMaterial"]) {
+        color: var(--accent-gold) !important;
         font-family: 'Press Start 2P', monospace !important;
         font-size: 0.62rem !important;
         line-height: 1.5 !important;
         margin: 0 !important;
     }
-    details summary [data-testid="stIconMaterial"] {
-        color: #05D9E8 !important;
-        font-size: 1.3rem !important;
-    }
 
     /* Cajas de alerta */
     div[data-testid="stAlert"] {
-        background-color: #090B1A !important;
-        border: 4px solid #FFD700 !important;
+        background-color: var(--bg-panel) !important;
+        border: 4px solid var(--accent-gold) !important;
         border-radius: 0px !important;
-        box-shadow: inset 0 0 0 3px #060712, 5px 5px 0px #060712 !important;
-        color: #F4F6FF !important;
+        box-shadow: inset 0 0 0 3px var(--ink-dark), 5px 5px 0px var(--ink-dark) !important;
+        color: var(--text-main) !important;
     }
     div[data-testid="stAlert"] p,
     div[data-testid="stAlert"] li,
-    div[data-testid="stAlert"] h3 {
+    div[data-testid="stAlert"] h3,
+    div[data-testid="stAlert"] span:not([data-testid="stIconMaterial"]),
+    div[data-testid="stAlert"] code {
         font-family: 'VT323', monospace !important;
         font-size: 1.24rem !important;
-        color: #F4F6FF !important;
+        color: var(--text-main) !important;
     }
     div[data-testid="stAlert"] strong {
-        color: #39FF14 !important;
+        color: var(--accent-green) !important;
     }
 
-    /* ==========================================================
-       FIX DE CONTRASTE Y LEGIBILIDAD GLOBAL (LETRAS INVISIBLES)
-       ========================================================== */
-    .stApp p, .stApp li, .stApp label, .stApp span:not([data-testid="stIconMaterial"]) {
-        color: #F4F6FF !important;
-    }
-    button[kind="secondary"],
-    button[kind="secondary"] p,
-    button[kind="secondary"] span:not([data-testid="stIconMaterial"]),
-    div[data-testid="stDownloadButton"] button,
-    div[data-testid="stDownloadButton"] button p,
-    div[data-testid="stDownloadButton"] button span:not([data-testid="stIconMaterial"]) {
-        color: #060712 !important;
-        font-weight: 700 !important;
-    }
-    button[kind="primary"],
-    button[kind="primary"] p,
-    button[kind="primary"] span:not([data-testid="stIconMaterial"]) {
-        color: #FFFFFF !important;
-    }
-    div[role="radiogroup"] > label p,
-    div[role="radiogroup"] > label span {
-        color: #F4F6FF !important;
-    }
-    div[role="radiogroup"] > label:has(input:checked) p,
-    div[role="radiogroup"] > label:has(input:checked) span {
-        color: #FFD700 !important;
-    }
-    div[data-baseweb="select"] div,
-    div[data-baseweb="select"] span:not([data-testid="stIconMaterial"]),
-    div[data-baseweb="input"] input,
-    textarea,
-    ul[data-baseweb="menu"] li,
-    ul[data-baseweb="menu"] li div,
-    ul[data-baseweb="menu"] li span {
-        color: #F4F6FF !important;
-        background-color: transparent !important;
-    }
-    ul[data-baseweb="menu"] li:hover,
-    ul[data-baseweb="menu"] li[aria-selected="true"] {
-        background-color: #FF2A6D !important;
-        color: #FFD700 !important;
-    }
-    details summary p,
-    details summary span:not([data-testid="stIconMaterial"]) {
-        color: #FFD700 !important;
-    }
+    /* Tablas st.table y st.dataframe */
     div[data-testid="stDataFrame"],
     div[data-testid="stTable"] {
-        background-color: #090B1A !important;
-        color: #F4F6FF !important;
+        background-color: var(--bg-panel) !important;
+        border: 2px solid var(--accent-cyan) !important;
+        color: var(--text-main) !important;
     }
     div[data-testid="stTable"] th {
         background-color: #1D2352 !important;
-        color: #FFD700 !important;
+        color: var(--accent-gold) !important;
     }
     div[data-testid="stTable"] td {
-        color: #F4F6FF !important;
-    }
-    div[data-testid="stAlert"] p,
-    div[data-testid="stAlert"] li,
-    div[data-testid="stAlert"] span:not([data-testid="stIconMaterial"]),
-    div[data-testid="stAlert"] code {
-        color: #F4F6FF !important;
-    }
-    div[data-testid="stMetricLabel"] p,
-    div[data-testid="stMetricLabel"] div {
-        color: #9EEAF9 !important;
-    }
-    div[data-testid="stMetricValue"] div {
-        color: #FFD700 !important;
-    }
-    div[data-testid="stMetricDelta"] div {
-        color: #39FF14 !important;
+        color: var(--text-main) !important;
+        background-color: var(--bg-panel) !important;
     }
     </style>
     """,
@@ -1301,20 +1273,22 @@ def consultar_juego_en_vivo(termino_busqueda, mapa_nombres_bq=None, multiplicado
 
 
 def estilar_grafico(fig):
-    """Estila cada gráfico como un monitor CRT de 16 bits."""
+    """Estila cada gráfico como un monitor CRT de 16 bits con alto contraste."""
     font_fam = "Arial, sans-serif" if st.session_state.get("modo_lectura_aplus", False) else "VT323, monospace"
     fig.update_layout(
         template="plotly_dark",
         paper_bgcolor="#090B1A",
         plot_bgcolor="#060712",
         font=dict(family=font_fam, color="#F4F6FF", size=14 if st.session_state.get("modo_lectura_aplus", False) else 15),
+        hoverlabel=dict(bgcolor="#090B1A", font_size=14, font_color="#F4F6FF", bordercolor="#05D9E8"),
         margin=dict(l=16, r=16, t=38, b=16),
         xaxis=dict(gridcolor="#1D2352", linecolor="#05D9E8", zerolinecolor="#2C3575"),
         yaxis=dict(gridcolor="#1D2352", linecolor="#05D9E8", zerolinecolor="#2C3575"),
         legend=dict(
-            bgcolor="rgba(9,11,26,0.9)",
+            bgcolor="rgba(9,11,26,0.92)",
             bordercolor="#05D9E8",
             borderwidth=1,
+            font=dict(color="#F4F6FF"),
             orientation="h",
             yanchor="bottom",
             y=1.02,
@@ -2280,7 +2254,6 @@ elif seccion == "2P // NICHOS":
             )
             st.dataframe(top_tabla, use_container_width=True, hide_index=True)
 
-            # Salto rápido a 1P // BENCHMARK
             opciones_salto_nicho = top_tabla["nombre"].dropna().unique().tolist()
             if opciones_salto_nicho:
                 sn_c1, sn_c2 = st.columns([2.4, 1])
