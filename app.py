@@ -47,138 +47,113 @@ def saltar_a_benchmark(nombre_juego: str):
 
 
 # ==========================================================
-# ESTILO RETRO ARCADE & PIXEL ART (CONTRASTE REVISADO)
+# ESTILO UNIFICADO DE ALTO CONTRASTE
 # ==========================================================
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
 
     :root {
-        --bg-main: #12152E;
-        --bg-panel: #090B1A;
-        --bg-panel-2: #161B3D;
-        --text-main: #F4F6FF;
-        --text-soft: #B8C4F5;
-        --accent-cyan: #05D9E8;
-        --accent-pink: #FF2A6D;
-        --accent-gold: #FFD700;
-        --accent-green: #39FF14;
-        --ink-dark: #060712;
+        --bg-app: #0F172A;
+        --bg-card: #1E293B;
+        --bg-card-hover: #273549;
+        --border: #334155;
+        --text-main: #F8FAFC;
+        --text-muted: #CBD5E1;
+        --accent: #2563EB;
+        --accent-hover: #1D4ED8;
+        --accent-soft: #38BDF8;
+        --success: #22C55E;
+        --warning: #F59E0B;
     }
 
-    /* Fondo principal */
+    /* Fondo y tipografía base limpia y uniforme */
     .stApp {
-        background-color: var(--bg-main) !important;
-        background-image:
-            linear-gradient(rgba(5, 217, 232, 0.05) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(5, 217, 232, 0.05) 1px, transparent 1px) !important;
-        background-size: 24px 24px !important;
+        background-color: var(--bg-app) !important;
+        background-image: none !important;
         color: var(--text-main) !important;
-        font-family: 'VT323', monospace !important;
-        font-size: 1.18rem !important;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
     }
 
-    /* Blindar iconos internos de Streamlit */
-    span[data-testid="stIconMaterial"],
-    [data-testid="stIconMaterial"] {
-        font-family: 'Material Symbols Rounded', 'Material Symbols Outlined', sans-serif !important;
-        font-size: 1.25rem !important;
-        line-height: 1 !important;
-        letter-spacing: normal !important;
-        text-transform: none !important;
-        flex-shrink: 0 !important;
-        color: var(--accent-cyan) !important;
-    }
-
-    /* Eliminar sidebar */
+    /* Ocultar sidebar y estilizar barra superior */
     section[data-testid="stSidebar"],
     button[data-testid="collapsedControl"] {
         display: none !important;
     }
-
     header[data-testid="stHeader"] {
-        background-color: var(--bg-main) !important;
-        border-bottom: 4px solid var(--accent-cyan) !important;
+        background-color: var(--bg-app) !important;
+        border-bottom: 1px solid var(--border) !important;
     }
 
-    /* Títulos */
+    /* Iconos internos de Streamlit */
+    span[data-testid="stIconMaterial"],
+    [data-testid="stIconMaterial"] {
+        font-family: 'Material Symbols Rounded', 'Material Symbols Outlined', sans-serif !important;
+        color: var(--text-muted) !important;
+    }
+
+    /* Títulos unificados */
+    h1, h2, h3, h4 {
+        font-family: 'Inter', sans-serif !important;
+        color: var(--text-main) !important;
+        text-shadow: none !important;
+        letter-spacing: -0.01em !important;
+        font-weight: 700 !important;
+    }
     h1, h2, h3 {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 1.05rem !important;
-        line-height: 1.55 !important;
-        text-transform: uppercase !important;
-        color: var(--accent-gold) !important;
-        text-shadow: 3px 3px 0px var(--ink-dark) !important;
-        margin-top: 0.4rem !important;
-        margin-bottom: 0.9rem !important;
+        font-size: 1.35rem !important;
+        margin: 0.4rem 0 0.8rem 0 !important;
     }
     h4 {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.72rem !important;
-        line-height: 1.5 !important;
-        text-transform: uppercase !important;
-        color: var(--accent-cyan) !important;
-        text-shadow: 2px 2px 0px var(--ink-dark) !important;
+        font-size: 1.05rem !important;
+        color: var(--accent-soft) !important;
     }
 
-    /* Textos de contenido (sin pisar botones ni badges) */
+    /* Párrafos y etiquetas */
     .stMarkdown p,
     .stMarkdown li,
     div[data-testid="stText"],
     div[data-testid="stSpinner"] p {
-        font-family: 'VT323', monospace !important;
-        font-size: 1.24rem !important;
-        line-height: 1.45 !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.98rem !important;
+        line-height: 1.55 !important;
         color: var(--text-main) !important;
     }
     .stMarkdown strong {
-        color: var(--accent-gold) !important;
+        color: #FFFFFF !important;
+        font-weight: 700 !important;
     }
     div[data-testid="stCaptionContainer"],
     div[data-testid="stCaptionContainer"] p {
-        font-family: 'VT323', monospace !important;
-        font-size: 1.1rem !important;
-        color: #9EEAF9 !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.88rem !important;
+        color: var(--text-muted) !important;
     }
 
-    /* Etiquetas de formularios */
     div[data-testid="stWidgetLabel"] label,
     div[data-testid="stWidgetLabel"] p,
     div[data-testid="stCheckbox"] label p,
     div[data-testid="stToggle"] label p {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.62rem !important;
-        line-height: 1.5 !important;
-        color: var(--accent-cyan) !important;
-        text-transform: uppercase !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.88rem !important;
+        font-weight: 600 !important;
+        color: var(--text-muted) !important;
+        text-transform: none !important;
     }
 
-    /* Marquesina CRT superior */
+    /* Cabecera principal */
     .crt-marquee {
-        position: relative;
-        background: linear-gradient(180deg, #1E1344 0%, #0B0D1E 100%);
-        border: 4px solid var(--accent-cyan);
-        box-shadow:
-            inset 0 0 0 4px var(--ink-dark),
-            inset 0 0 28px rgba(5, 217, 232, 0.25),
-            6px 6px 0px var(--ink-dark);
-        padding: 18px 22px;
-        margin-bottom: 20px;
-        overflow: hidden;
+        background: var(--bg-card) !important;
+        border: 1px solid var(--border) !important;
+        border-left: 5px solid var(--accent) !important;
+        border-radius: 12px !important;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25) !important;
+        padding: 20px 24px !important;
+        margin-bottom: 20px !important;
     }
     .crt-marquee::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: repeating-linear-gradient(
-            0deg,
-            rgba(0, 0, 0, 0.22) 0px,
-            rgba(0, 0, 0, 0.22) 2px,
-            transparent 2px,
-            transparent 4px
-        );
-        pointer-events: none;
+        display: none !important;
     }
     .crt-status-bar {
         display: flex;
@@ -186,19 +161,21 @@ st.markdown(
         align-items: center;
         flex-wrap: wrap;
         gap: 10px;
-        font-family: 'Press Start 2P', monospace;
-        font-size: 0.58rem;
-        color: var(--accent-green);
-        border-bottom: 3px dashed #363D73;
-        padding-bottom: 10px;
-        margin-bottom: 14px;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.78rem !important;
+        font-weight: 600 !important;
+        color: var(--accent-soft) !important;
+        border-bottom: 1px solid var(--border) !important;
+        padding-bottom: 10px !important;
+        margin-bottom: 12px !important;
     }
     .pixel-coin {
         display: inline-block;
-        width: 10px;
-        height: 10px;
-        background-color: var(--accent-gold);
-        box-shadow: 2px 2px 0px var(--accent-pink);
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background-color: var(--success);
+        box-shadow: none;
         margin-right: 8px;
     }
     .crt-title-row {
@@ -209,274 +186,248 @@ st.markdown(
         gap: 12px;
     }
     .crt-title {
-        font-family: 'Press Start 2P', monospace;
-        font-size: 1.45rem;
-        line-height: 1.35;
-        color: var(--accent-gold);
-        text-shadow: 3px 3px 0px var(--accent-pink), 6px 6px 0px var(--ink-dark);
-        margin: 0;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 1.7rem !important;
+        font-weight: 700 !important;
+        color: #FFFFFF !important;
+        text-shadow: none !important;
+        margin: 0 !important;
     }
     .crt-insert-coin {
-        background-color: var(--accent-pink);
-        color: #FFFFFF;
-        border: 3px solid #FFFFFF;
-        box-shadow: 4px 4px 0px var(--ink-dark);
-        font-family: 'Press Start 2P', monospace;
-        font-size: 0.62rem;
-        padding: 7px 12px;
-        letter-spacing: 0.05em;
+        background-color: var(--accent) !important;
+        color: #FFFFFF !important;
+        border: none !important;
+        border-radius: 999px !important;
+        box-shadow: none !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.75rem !important;
+        font-weight: 700 !important;
+        padding: 6px 14px !important;
     }
     .crt-sub {
-        font-family: 'VT323', monospace;
-        font-size: 1.28rem;
-        color: #E6ECFF;
-        margin: 10px 0 0 0;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.98rem !important;
+        color: var(--text-muted) !important;
+        margin: 10px 0 0 0 !important;
     }
 
-    /* Botonera Arcade de navegación */
+    /* Botonera de navegación */
     div[role="radiogroup"] {
         display: flex !important;
         flex-direction: row !important;
         flex-wrap: wrap !important;
-        gap: 12px !important;
-        margin-bottom: 20px !important;
+        gap: 10px !important;
+        margin-bottom: 18px !important;
     }
     div[role="radiogroup"] > label {
-        background-color: #222854 !important;
-        border-top: 3px solid #6E7BFF !important;
-        border-left: 3px solid #6E7BFF !important;
-        border-right: 3px solid #090B1A !important;
-        border-bottom: 6px solid #090B1A !important;
-        border-radius: 0px !important;
-        box-shadow: 4px 4px 0px var(--ink-dark) !important;
-        padding: 10px 14px !important;
+        background-color: var(--bg-card) !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 8px !important;
+        box-shadow: none !important;
+        padding: 10px 16px !important;
         margin: 0 !important;
         cursor: pointer !important;
     }
     div[role="radiogroup"] > label p,
     div[role="radiogroup"] > label span {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.62rem !important;
-        line-height: 1.4 !important;
-        color: var(--text-main) !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.85rem !important;
+        font-weight: 600 !important;
+        color: var(--text-muted) !important;
     }
     div[role="radiogroup"] > label:hover {
-        background-color: #2E3670 !important;
+        background-color: var(--bg-card-hover) !important;
     }
     div[role="radiogroup"] > label:has(input:checked) {
-        background-color: var(--accent-pink) !important;
-        border-top: 3px solid #FF8FB3 !important;
-        border-left: 3px solid #FF8FB3 !important;
-        border-right: 3px solid #6B0024 !important;
-        border-bottom: 3px solid #6B0024 !important;
-        transform: translate(3px, 3px) !important;
-        box-shadow: 1px 1px 0px var(--ink-dark) !important;
+        background-color: var(--accent) !important;
+        border-color: var(--accent) !important;
+        transform: none !important;
+        box-shadow: none !important;
     }
     div[role="radiogroup"] > label:has(input:checked) p,
     div[role="radiogroup"] > label:has(input:checked) span {
-        color: var(--accent-gold) !important;
-        text-shadow: 2px 2px 0px var(--ink-dark) !important;
+        color: #FFFFFF !important;
+        text-shadow: none !important;
     }
     div[role="radiogroup"] > label > div:first-child {
         display: none !important;
     }
 
-    /* Monitores CRT individuales para KPIs */
+    /* Tarjetas de métricas KPI */
     div[data-testid="stMetric"] {
-        background: radial-gradient(circle at center, #14193B 0%, #090B1A 100%) !important;
-        border: 3px solid var(--accent-cyan) !important;
-        border-radius: 0px !important;
-        box-shadow:
-            inset 0 0 0 3px var(--ink-dark),
-            inset 0 0 18px rgba(5, 217, 232, 0.2),
-            5px 5px 0px var(--ink-dark) !important;
-        padding: 14px 16px !important;
+        background-color: var(--bg-card) !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 10px !important;
+        box-shadow: none !important;
+        padding: 16px !important;
     }
     div[data-testid="stMetric"] label,
     div[data-testid="stMetricLabel"] p,
     div[data-testid="stMetricLabel"] div {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.56rem !important;
-        line-height: 1.45 !important;
-        color: #9EEAF9 !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.78rem !important;
+        font-weight: 600 !important;
+        color: var(--text-muted) !important;
         text-transform: uppercase !important;
     }
     div[data-testid="stMetricValue"],
     div[data-testid="stMetricValue"] div {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 1.05rem !important;
-        line-height: 1.45 !important;
-        color: var(--accent-gold) !important;
-        text-shadow: 2px 2px 0px var(--accent-pink) !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 1.45rem !important;
+        font-weight: 700 !important;
+        color: #FFFFFF !important;
+        text-shadow: none !important;
         margin-top: 4px !important;
     }
     div[data-testid="stMetricDelta"],
     div[data-testid="stMetricDelta"] div {
-        font-family: 'VT323', monospace !important;
-        font-size: 1.15rem !important;
-        color: var(--accent-green) !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.85rem !important;
+        color: var(--success) !important;
     }
     div[data-testid="stMetricDelta"] svg {
-        fill: var(--accent-green) !important;
+        fill: var(--success) !important;
     }
 
-    /* Pestañas estilo selector de nivel */
+    /* Pestañas */
     button[data-baseweb="tab"],
     button[data-baseweb="tab"] p {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.64rem !important;
-        line-height: 1.4 !important;
-        text-transform: uppercase !important;
-        color: #B8C4F5 !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.9rem !important;
+        font-weight: 600 !important;
+        color: var(--text-muted) !important;
+        text-transform: none !important;
     }
     button[data-baseweb="tab"][aria-selected="true"],
     button[data-baseweb="tab"][aria-selected="true"] p {
-        color: var(--accent-gold) !important;
-        text-shadow: 2px 2px 0px var(--accent-pink) !important;
+        color: #FFFFFF !important;
+        text-shadow: none !important;
     }
     div[data-baseweb="tab-highlight"] {
-        background-color: var(--accent-gold) !important;
-        height: 4px !important;
+        background-color: var(--accent) !important;
+        height: 3px !important;
     }
 
-    /* Cartucho / Ficha de juego */
+    /* Ficha de juego */
     .crt-cartridge {
-        position: relative;
-        background: linear-gradient(180deg, #121636 0%, #090B1A 100%) !important;
+        background-color: var(--bg-card) !important;
         color: var(--text-main) !important;
-        border: 4px solid var(--accent-pink);
-        box-shadow:
-            inset 0 0 0 3px var(--ink-dark),
-            6px 6px 0px var(--ink-dark);
-        padding: 16px 18px;
-        margin: 10px 0 16px 0;
+        border: 1px solid var(--border) !important;
+        border-radius: 10px !important;
+        box-shadow: none !important;
+        padding: 18px !important;
+        margin: 10px 0 16px 0 !important;
     }
     .crt-cartridge p {
-        font-family: 'VT323', monospace !important;
-        font-size: 1.2rem !important;
-        color: #E6ECFF !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.95rem !important;
+        color: var(--text-main) !important;
     }
     .pixel-badge {
         display: inline-block;
-        font-family: 'Press Start 2P', monospace;
-        background-color: #1D2352;
-        color: var(--accent-cyan) !important;
-        border: 2px solid var(--accent-cyan);
-        padding: 4px 8px;
-        font-size: 0.54rem;
-        line-height: 1.4;
-        margin: 3px 5px 3px 0;
+        font-family: 'Inter', sans-serif !important;
+        background-color: #334155 !important;
+        color: #F8FAFC !important;
+        border: 1px solid #475569 !important;
+        border-radius: 6px !important;
+        padding: 4px 10px !important;
+        font-size: 0.75rem !important;
+        font-weight: 600 !important;
+        margin: 3px 5px 3px 0 !important;
     }
     .pixel-badge-gold {
-        background-color: #362900;
-        color: var(--accent-gold) !important;
-        border-color: var(--accent-gold);
+        background-color: #1E3A8A !important;
+        color: #E0F2FE !important;
+        border-color: #2563EB !important;
     }
     .crt-specs {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px 14px;
-        margin-top: 12px;
-        padding-top: 12px;
-        border-top: 3px dashed #363D73;
-        font-family: 'VT323', monospace;
-        font-size: 1.18rem;
+        gap: 12px 16px;
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--border);
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.9rem !important;
         color: var(--text-main) !important;
     }
     .crt-k {
-        font-family: 'Press Start 2P', monospace;
-        color: var(--accent-pink) !important;
-        font-size: 0.54rem;
-        line-height: 1.5;
-        text-transform: uppercase;
-        display: block;
-        margin-bottom: 2px;
+        font-family: 'Inter', sans-serif !important;
+        color: var(--accent-soft) !important;
+        font-size: 0.74rem !important;
+        font-weight: 700 !important;
+        text-transform: uppercase !important;
+        display: block !important;
+        margin-bottom: 2px !important;
     }
 
-    /* Botón Start Principal (magenta -> blanco siempre) */
+    /* Botón primario (Azul sólido + texto blanco) */
     button[kind="primary"] {
-        background-color: var(--accent-pink) !important;
-        border-top: 3px solid #FF8FB3 !important;
-        border-left: 3px solid #FF8FB3 !important;
-        border-right: 3px solid #6B0024 !important;
-        border-bottom: 6px solid #6B0024 !important;
-        border-radius: 0px !important;
-        box-shadow: 4px 4px 0px var(--ink-dark) !important;
+        background-color: var(--accent) !important;
+        border: 1px solid var(--accent) !important;
+        border-radius: 8px !important;
+        box-shadow: none !important;
         color: #FFFFFF !important;
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.66rem !important;
-        line-height: 1.5 !important;
-        padding: 10px 16px !important;
-        text-transform: uppercase !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.9rem !important;
+        font-weight: 600 !important;
+        padding: 10px 18px !important;
+        text-transform: none !important;
     }
     button[kind="primary"] p,
     button[kind="primary"] span:not([data-testid="stIconMaterial"]) {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.66rem !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.9rem !important;
         color: #FFFFFF !important;
-        text-shadow: 2px 2px 0px var(--ink-dark) !important;
+        text-shadow: none !important;
     }
     button[kind="primary"]:hover {
-        background-color: #FF427F !important;
-    }
-    button[kind="primary"]:active {
-        transform: translate(3px, 3px) !important;
-        border-bottom-width: 3px !important;
+        background-color: var(--accent-hover) !important;
+        border-color: var(--accent-hover) !important;
     }
 
-    /* Botones secundarios y descarga (cian/oro -> texto negro SIEMPRE) */
+    /* Botones secundarios y descarga (Gris pizarra + texto blanco SIEMPRE) */
     button[kind="secondary"],
     div[data-testid="stDownloadButton"] button {
-        background-color: var(--accent-cyan) !important;
-        border-top: 3px solid #9BF6FF !important;
-        border-left: 3px solid #9BF6FF !important;
-        border-right: 3px solid #005F6B !important;
-        border-bottom: 6px solid #005F6B !important;
-        border-radius: 0px !important;
-        box-shadow: 4px 4px 0px var(--ink-dark) !important;
-        color: #060712 !important;
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.6rem !important;
-        line-height: 1.5 !important;
-        padding: 9px 14px !important;
+        background-color: #334155 !important;
+        border: 1px solid #475569 !important;
+        border-radius: 8px !important;
+        box-shadow: none !important;
+        color: #F8FAFC !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.88rem !important;
+        font-weight: 600 !important;
+        padding: 9px 16px !important;
     }
     button[kind="secondary"] p,
     button[kind="secondary"] span:not([data-testid="stIconMaterial"]),
     div[data-testid="stDownloadButton"] button p,
     div[data-testid="stDownloadButton"] button span:not([data-testid="stIconMaterial"]) {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.6rem !important;
-        color: #060712 !important;
-        font-weight: 700 !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.88rem !important;
+        color: #F8FAFC !important;
+        font-weight: 600 !important;
         text-shadow: none !important;
     }
     button[kind="secondary"]:hover,
     div[data-testid="stDownloadButton"] button:hover {
-        background-color: var(--accent-gold) !important;
-        border-top-color: #FFF3A1 !important;
-        border-left-color: #FFF3A1 !important;
-        border-right-color: #806600 !important;
-        border-bottom-color: #806600 !important;
-    }
-    button[kind="secondary"]:active,
-    div[data-testid="stDownloadButton"] button:active {
-        transform: translate(3px, 3px) !important;
-        border-bottom-width: 3px !important;
+        background-color: #475569 !important;
+        border-color: #64748B !important;
     }
 
-    /* Inputs, Selectboxes, Multiselects y Textareas (fondo oscuro sólido) */
+    /* Inputs, Selectboxes, Multiselects y Textareas */
     div[data-baseweb="select"] > div,
     div[data-baseweb="input"] > div,
     div[data-baseweb="base-input"],
     div[data-baseweb="base-input"] > input,
     textarea {
-        background-color: var(--bg-panel) !important;
-        border: 3px solid var(--accent-cyan) !important;
-        border-radius: 0px !important;
-        box-shadow: 3px 3px 0px var(--ink-dark) !important;
+        background-color: var(--bg-card) !important;
+        border: 1px solid #475569 !important;
+        border-radius: 8px !important;
+        box-shadow: none !important;
         color: var(--text-main) !important;
-        font-family: 'VT323', monospace !important;
-        font-size: 1.2rem !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.95rem !important;
     }
     div[data-baseweb="select"] span:not([data-testid="stIconMaterial"]),
     div[data-baseweb="select"] input,
@@ -484,95 +435,94 @@ st.markdown(
     textarea {
         color: var(--text-main) !important;
         -webkit-text-fill-color: var(--text-main) !important;
-        font-family: 'VT323', monospace !important;
-        font-size: 1.2rem !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.95rem !important;
     }
     input::placeholder,
     textarea::placeholder {
-        color: #8E9AD1 !important;
-        -webkit-text-fill-color: #8E9AD1 !important;
+        color: #94A3B8 !important;
+        -webkit-text-fill-color: #94A3B8 !important;
         opacity: 1 !important;
     }
 
-    /* Etiquetas seleccionadas dentro de multiselect */
+    /* Etiquetas dentro de multiselect */
     span[data-baseweb="tag"] {
-        background-color: var(--accent-pink) !important;
-        border: 2px solid var(--accent-gold) !important;
-        border-radius: 0px !important;
+        background-color: var(--accent) !important;
+        border: none !important;
+        border-radius: 6px !important;
     }
     span[data-baseweb="tag"] span:not([data-testid="stIconMaterial"]),
     span[data-baseweb="tag"] svg {
         color: #FFFFFF !important;
         fill: #FFFFFF !important;
-        font-family: 'VT323', monospace !important;
-        font-size: 1.1rem !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.85rem !important;
     }
 
-    /* Menús desplegables abiertos (siempre fondo oscuro sólido + texto claro) */
+    /* Menús desplegables abiertos */
     div[data-baseweb="popover"],
     div[data-baseweb="popover"] > div,
     ul[data-baseweb="menu"],
     ul[role="listbox"] {
-        background-color: var(--bg-panel) !important;
-        border: 3px solid var(--accent-cyan) !important;
-        border-radius: 0px !important;
+        background-color: var(--bg-card) !important;
+        border: 1px solid #475569 !important;
+        border-radius: 8px !important;
         color: var(--text-main) !important;
     }
     li[role="option"],
     ul[data-baseweb="menu"] li {
-        background-color: var(--bg-panel) !important;
+        background-color: var(--bg-card) !important;
         color: var(--text-main) !important;
-        font-family: 'VT323', monospace !important;
-        font-size: 1.2rem !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.92rem !important;
     }
     li[role="option"]:hover,
     li[role="option"][aria-selected="true"],
     ul[data-baseweb="menu"] li:hover {
-        background-color: var(--accent-pink) !important;
-        color: var(--accent-gold) !important;
+        background-color: var(--accent) !important;
+        color: #FFFFFF !important;
     }
 
     /* Botones + / - de number_input */
     button[data-testid="stNumberInputStepDown"],
     button[data-testid="stNumberInputStepUp"] {
-        background-color: #1D2352 !important;
-        color: var(--accent-gold) !important;
-        border-radius: 0px !important;
+        background-color: #334155 !important;
+        color: #F8FAFC !important;
+        border-radius: 4px !important;
     }
     button[data-testid="stNumberInputStepDown"] svg,
     button[data-testid="stNumberInputStepUp"] svg {
-        fill: var(--accent-gold) !important;
+        fill: #F8FAFC !important;
     }
 
-    /* Módulos expandibles */
+    /* Desplegables (st.expander) */
     details {
-        background-color: #0D1026 !important;
-        border: 3px solid var(--accent-cyan) !important;
-        border-radius: 0px !important;
-        box-shadow: 4px 4px 0px var(--ink-dark) !important;
+        background-color: var(--bg-card) !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 10px !important;
+        box-shadow: none !important;
     }
     details summary {
-        display: flex !important;
-        align-items: center !important;
-        gap: 10px !important;
-        color: var(--accent-gold) !important;
-        background-color: #14193B !important;
+        background-color: var(--bg-card) !important;
+        color: var(--text-main) !important;
+        border-radius: 10px !important;
     }
     details summary p,
     details summary span:not([data-testid="stIconMaterial"]) {
-        color: var(--accent-gold) !important;
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.62rem !important;
-        line-height: 1.5 !important;
+        color: var(--text-main) !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.92rem !important;
+        font-weight: 600 !important;
         margin: 0 !important;
     }
 
     /* Cajas de alerta */
     div[data-testid="stAlert"] {
-        background-color: var(--bg-panel) !important;
-        border: 4px solid var(--accent-gold) !important;
-        border-radius: 0px !important;
-        box-shadow: inset 0 0 0 3px var(--ink-dark), 5px 5px 0px var(--ink-dark) !important;
+        background-color: var(--bg-card) !important;
+        border: 1px solid var(--accent-soft) !important;
+        border-left: 4px solid var(--accent-soft) !important;
+        border-radius: 8px !important;
+        box-shadow: none !important;
         color: var(--text-main) !important;
     }
     div[data-testid="stAlert"] p,
@@ -580,28 +530,29 @@ st.markdown(
     div[data-testid="stAlert"] h3,
     div[data-testid="stAlert"] span:not([data-testid="stIconMaterial"]),
     div[data-testid="stAlert"] code {
-        font-family: 'VT323', monospace !important;
-        font-size: 1.24rem !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.95rem !important;
         color: var(--text-main) !important;
     }
     div[data-testid="stAlert"] strong {
-        color: var(--accent-green) !important;
+        color: #FFFFFF !important;
     }
 
-    /* Tablas st.table y st.dataframe */
+    /* Tablas */
     div[data-testid="stDataFrame"],
     div[data-testid="stTable"] {
-        background-color: var(--bg-panel) !important;
-        border: 2px solid var(--accent-cyan) !important;
+        background-color: var(--bg-card) !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 8px !important;
         color: var(--text-main) !important;
     }
     div[data-testid="stTable"] th {
-        background-color: #1D2352 !important;
-        color: var(--accent-gold) !important;
+        background-color: #334155 !important;
+        color: #FFFFFF !important;
     }
     div[data-testid="stTable"] td {
+        background-color: var(--bg-card) !important;
         color: var(--text-main) !important;
-        background-color: var(--bg-panel) !important;
     }
     </style>
     """,
@@ -616,30 +567,14 @@ if st.session_state.get("modo_lectura_aplus", False):
         """
         <style>
         .stApp {
-            background-color: #0B1020 !important;
-            background-image: none !important;
-            font-family: Arial, Helvetica, sans-serif !important;
+            background-color: #020617 !important;
             font-size: 1.08rem !important;
         }
         .stMarkdown p, .stMarkdown li, div[data-testid="stText"],
         div[data-testid="stAlert"] p, div[data-testid="stAlert"] li,
         .crt-sub, .crt-cartridge p {
-            font-family: Arial, Helvetica, sans-serif !important;
             font-size: 1.08rem !important;
-            line-height: 1.55 !important;
-        }
-        h1, h2, h3, h4, .crt-title,
-        div[data-testid="stMetricLabel"] p,
-        div[data-testid="stMetricValue"] div,
-        button[data-baseweb="tab"] p,
-        div[role="radiogroup"] > label p,
-        details summary p {
-            font-family: Arial, Helvetica, sans-serif !important;
-            letter-spacing: 0.02em !important;
-            text-shadow: none !important;
-        }
-        .crt-marquee::after {
-            display: none !important;
+            line-height: 1.65 !important;
         }
         </style>
         """,
@@ -676,7 +611,7 @@ else:
     bq_client = bigquery.Client(project=PROJECT_ID)
 
 DATASET = "indie_market_radar"
-PALETA_ARCADE = ["#FF2A6D", "#05D9E8", "#FFD700", "#39FF14", "#B026FF", "#FF8A00", "#00F5D4", "#F4F6FF"]
+PALETA_GRAFICOS = ["#38BDF8", "#2563EB", "#22C55E", "#F59E0B", "#A855F7", "#F43F5E", "#14B8A6", "#CBD5E1"]
 
 
 # ==========================================================
@@ -1273,22 +1208,21 @@ def consultar_juego_en_vivo(termino_busqueda, mapa_nombres_bq=None, multiplicado
 
 
 def estilar_grafico(fig):
-    """Estila cada gráfico como un monitor CRT de 16 bits con alto contraste."""
-    font_fam = "Arial, sans-serif" if st.session_state.get("modo_lectura_aplus", False) else "VT323, monospace"
+    """Estila cada gráfico con la misma paleta oscura de alto contraste."""
     fig.update_layout(
         template="plotly_dark",
-        paper_bgcolor="#090B1A",
-        plot_bgcolor="#060712",
-        font=dict(family=font_fam, color="#F4F6FF", size=14 if st.session_state.get("modo_lectura_aplus", False) else 15),
-        hoverlabel=dict(bgcolor="#090B1A", font_size=14, font_color="#F4F6FF", bordercolor="#05D9E8"),
+        paper_bgcolor="#1E293B",
+        plot_bgcolor="#0F172A",
+        font=dict(family="Inter, sans-serif", color="#F8FAFC", size=13),
+        hoverlabel=dict(bgcolor="#0F172A", font_size=13, font_color="#F8FAFC", bordercolor="#38BDF8"),
         margin=dict(l=16, r=16, t=38, b=16),
-        xaxis=dict(gridcolor="#1D2352", linecolor="#05D9E8", zerolinecolor="#2C3575"),
-        yaxis=dict(gridcolor="#1D2352", linecolor="#05D9E8", zerolinecolor="#2C3575"),
+        xaxis=dict(gridcolor="#334155", linecolor="#475569", zerolinecolor="#475569"),
+        yaxis=dict(gridcolor="#334155", linecolor="#475569", zerolinecolor="#475569"),
         legend=dict(
-            bgcolor="rgba(9,11,26,0.92)",
-            bordercolor="#05D9E8",
+            bgcolor="rgba(15,23,42,0.92)",
+            bordercolor="#334155",
             borderwidth=1,
-            font=dict(color="#F4F6FF"),
+            font=dict(color="#F8FAFC"),
             orientation="h",
             yanchor="bottom",
             y=1.02,
@@ -1358,7 +1292,7 @@ def generar_diagnostico_arcade_ia(modulo, resumen_datos, fallback_texto=""):
 
 
 def construir_informe_html_arcade(titulo_proyecto, kpis_dict, recomendaciones_txt, tabla_df=None):
-    """Genera un informe HTML con estética Arcade oscura y versión limpia al imprimir (Ctrl+P -> PDF)."""
+    """Genera un informe HTML con la nueva paleta limpia y versión de impresión PDF."""
     fecha_str = datetime.now().strftime("%d/%m/%Y %H:%M")
     kpis_html = "".join(
         f'<div class="kpi"><div class="lbl">{html.escape(str(k))}</div><div class="val">{html.escape(str(v))}</div></div>'
@@ -1377,24 +1311,25 @@ def construir_informe_html_arcade(titulo_proyecto, kpis_dict, recomendaciones_tx
 <meta charset="utf-8">
 <title>IndiePulse Arcade - {html.escape(titulo_proyecto)}</title>
 <style>
-  body {{ font-family: Arial, sans-serif; background: #12152E; color: #F4F6FF; margin: 0; padding: 34px; }}
-  .header {{ border-bottom: 4px solid #05D9E8; padding-bottom: 14px; margin-bottom: 24px; }}
-  .brand {{ color: #FFD700; font-weight: bold; letter-spacing: 1px; font-size: 13px; }}
+  body {{ font-family: Arial, sans-serif; background: #0F172A; color: #F8FAFC; margin: 0; padding: 34px; }}
+  .header {{ border-bottom: 3px solid #2563EB; padding-bottom: 14px; margin-bottom: 24px; }}
+  .brand {{ color: #38BDF8; font-weight: bold; letter-spacing: 0.5px; font-size: 13px; }}
   h1 {{ margin: 6px 0 4px 0; font-size: 28px; color: #FFFFFF; }}
-  .meta {{ color: #9EEAF9; font-size: 13px; }}
+  .meta {{ color: #CBD5E1; font-size: 13px; }}
   .grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 20px 0; }}
-  .kpi {{ background: #090B1A; border: 2px solid #05D9E8; padding: 14px; }}
-  .lbl {{ color: #9EEAF9; font-size: 11px; text-transform: uppercase; font-weight: bold; }}
-  .val {{ font-size: 21px; font-weight: bold; margin-top: 6px; color: #FFD700; }}
-  .box {{ background: #090B1A; border-left: 5px solid #FF2A6D; padding: 16px; line-height: 1.55; }}
+  .kpi {{ background: #1E293B; border: 1px solid #334155; border-radius: 8px; padding: 14px; }}
+  .lbl {{ color: #CBD5E1; font-size: 11px; text-transform: uppercase; font-weight: bold; }}
+  .val {{ font-size: 21px; font-weight: bold; margin-top: 6px; color: #FFFFFF; }}
+  .box {{ background: #1E293B; border-left: 4px solid #2563EB; border-radius: 6px; padding: 16px; line-height: 1.6; }}
   table.data-table {{ width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 13px; }}
-  table.data-table th {{ background: #1D2352; color: #FFD700; text-align: left; padding: 10px; }}
-  table.data-table td {{ border-bottom: 1px solid #2C3575; padding: 9px 10px; }}
+  table.data-table th {{ background: #334155; color: #FFFFFF; text-align: left; padding: 10px; }}
+  table.data-table td {{ border-bottom: 1px solid #334155; padding: 9px 10px; color: #F8FAFC; }}
   @media print {{
     body {{ background: #FFFFFF; color: #111827; padding: 18px; }}
     .kpi, .box {{ background: #F9FAFB; border-color: #CBD5E1; color: #111827; }}
     .val, .brand {{ color: #0F172A; }}
     table.data-table th {{ background: #E2E8F0; color: #0F172A; }}
+    table.data-table td {{ color: #111827; }}
   }}
 </style>
 </head>
@@ -1433,7 +1368,7 @@ df_pulso_resumen = (
 )
 
 # ==========================================================
-# 5. MARQUESINA CRT Y BOTONERA ARCADE DE 16 BITS
+# 5. CABECERA PRINCIPAL Y NAVEGACIÓN
 # ==========================================================
 ultima_pulso = pd.to_datetime(df_pulso["fecha_hora"]).max() if not df_pulso.empty else None
 sync_txt = ultima_pulso.strftime("%d/%m %H:%M UTC") if pd.notnull(ultima_pulso) else "BOOTING"
@@ -1442,14 +1377,14 @@ st.markdown(
     f"""
     <div class="crt-marquee">
         <div class="crt-status-bar">
-            <span><span class="pixel-coin"></span>1UP // STEAM + TWITCH + BIGQUERY</span>
-            <span>ROM: {df_cat['app_id'].nunique():,} · LIVE: {df_pulso['app_id'].nunique():,} · SYNC: {sync_txt}</span>
+            <span><span class="pixel-coin"></span>STEAM + TWITCH + BIGQUERY EN VIVO</span>
+            <span>Catálogo: {df_cat['app_id'].nunique():,} · En vivo: {df_pulso['app_id'].nunique():,} · Sync: {sync_txt}</span>
         </div>
         <div class="crt-title-row">
-            <div class="crt-title">INDIEPULSE ARCADE</div>
+            <div class="crt-title">IndiePulse Arcade</div>
             <div class="crt-insert-coin">STAGE 2026</div>
         </div>
-        <p class="crt-sub">Consola B2B de 16 bits para estudios independientes: benchmarks en vivo, elasticidad de precios, calendario de lanzamientos y radar de directos.</p>
+        <p class="crt-sub">Consola B2B para estudios independientes: benchmarks en vivo, elasticidad de precios, calendario de lanzamientos y radar de directos.</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -1465,9 +1400,9 @@ with nav_col:
         key="nav_modulo",
     )
 with aplus_col:
-    st.toggle("A+", key="modo_lectura_aplus", help="Modo lectura rápida y alto contraste")
+    st.toggle("A+", key="modo_lectura_aplus", help="Aumenta el tamaño de letra y contraste")
 with sync_col:
-    if st.button("↻ RESET", use_container_width=True):
+    if st.button("↻ Reset", use_container_width=True):
         st.cache_data.clear()
         st.session_state.pop("cache_vivos_ok", None)
         st.rerun()
@@ -1490,7 +1425,7 @@ pagos_global = df_cat[df_cat["precio_eur"] > 0]["precio_eur"]
 # MÓDULO 01: VALIDAR IDEA Y COMPETIDOR
 # ==========================================================
 if seccion == "1P // BENCHMARK":
-    st.subheader("STAGE 01 // Validar Idea y Competidor")
+    st.subheader("Stage 01 — Validar Idea y Competidor")
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Catálogo analizado", f"{df_cat['app_id'].nunique():,}")
@@ -1500,8 +1435,8 @@ if seccion == "1P // BENCHMARK":
 
     st.write("")
     tab_comp, tab_sim = st.tabs([
-        "VS Mode: Comparador en Vivo",
-        "Quest Mode: Simulador B2B",
+        "Comparador en Vivo",
+        "Simulador B2B",
     ])
 
     with tab_comp:
@@ -1510,7 +1445,6 @@ if seccion == "1P // BENCHMARK":
         if not defaults_comp and catalogo_nombres:
             defaults_comp = catalogo_nombres[:1]
 
-        # Si el usuario saltó desde 2P // NICHOS o 4P // RADAR VIVO, lo precargamos
         juego_salto = st.session_state.pop("saltar_a_juego", None)
         if juego_salto and juego_salto in catalogo_nombres:
             st.session_state["comp_sel_catalogo"] = [juego_salto]
@@ -1548,7 +1482,7 @@ if seccion == "1P // BENCHMARK":
 
         resultados_vivos = []
         if lista_objetivos:
-            with st.spinner("LOADING DATA FROM STEAM & TWITCH..."):
+            with st.spinner("Cargando datos de Steam y Twitch..."):
                 for termino in lista_objetivos:
                     info_j = consultar_juego_en_vivo(termino, mapa_nombre_a_appid, multiplicador_base=escenario_mult)
                     if info_j:
@@ -1565,7 +1499,7 @@ if seccion == "1P // BENCHMARK":
                                 )
                         resultados_vivos.append(info_j)
                     else:
-                        st.warning(f"GAME OVER: No se encontró '{termino}' en Steam. Prueba con su nombre exacto o su AppID.")
+                        st.warning(f"No se encontró '{termino}' en Steam. Prueba con su nombre exacto o su AppID.")
 
         if len(resultados_vivos) == 1:
             d = resultados_vivos[0]
@@ -1591,8 +1525,8 @@ if seccion == "1P // BENCHMARK":
                     f"""
                     <div class="crt-cartridge">
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                            <div style="font-family:'Press Start 2P', monospace; font-size:0.92rem; line-height:1.4; color:#FFD700;">{html.escape(d['nombre'])} <span style="font-size:0.62rem; color:#9EEAF9;">#{d['app_id']}</span></div>
-                            <a href="{d['url_steam']}" target="_blank" style="color:#39FF14; text-decoration:none; font-family:'Press Start 2P', monospace; font-size:0.6rem;">[STEAM ↗]</a>
+                            <div style="font-size:1.18rem; font-weight:700; color:#FFFFFF;">{html.escape(d['nombre'])} <span style="font-size:0.85rem; color:#CBD5E1; font-weight:400;">#{d['app_id']}</span></div>
+                            <a href="{d['url_steam']}" target="_blank" style="color:#38BDF8; text-decoration:none; font-size:0.85rem; font-weight:600;">Ver en Steam ↗</a>
                         </div>
                         <p style="margin:10px 0 12px 0;">{desc_safe}</p>
                         <div>{pills_html}</div>
@@ -1643,12 +1577,12 @@ if seccion == "1P // BENCHMARK":
                         f"""
                         <div class="crt-cartridge">
                             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                                <div style="font-family:'Press Start 2P', monospace; font-size:0.78rem; line-height:1.4; color:#FFD700;">{html.escape(d['nombre'])}</div>
-                                <a href="{d['url_steam']}" target="_blank" style="color:#39FF14; text-decoration:none; font-family:'Press Start 2P', monospace; font-size:0.56rem;">[STEAM ↗]</a>
+                                <div style="font-size:1.05rem; font-weight:700; color:#FFFFFF;">{html.escape(d['nombre'])}</div>
+                                <a href="{d['url_steam']}" target="_blank" style="color:#38BDF8; text-decoration:none; font-size:0.8rem; font-weight:600;">Steam ↗</a>
                             </div>
-                            <div style="font-family:'VT323', monospace; font-size:1.12rem; color:#9EEAF9; margin:6px 0 8px 0;">{devs} · {html.escape(d['fecha_lanzamiento'])}</div>
+                            <div style="font-size:0.85rem; color:#CBD5E1; margin:6px 0 8px 0;">{devs} · {html.escape(d['fecha_lanzamiento'])}</div>
                             <div>{pills_html}</div>
-                            <div style="margin-top:8px; font-family:'VT323', monospace; font-size:1.1rem; color:#E0E7FF;">TW: {html.escape(d['idiomas_top_str'])}</div>
+                            <div style="margin-top:8px; font-size:0.82rem; color:#CBD5E1;">TW: {html.escape(d['idiomas_top_str'])}</div>
                         </div>
                         """,
                         unsafe_allow_html=True,
@@ -1833,7 +1767,7 @@ if seccion == "1P // BENCHMARK":
                     })
                 st.dataframe(pd.DataFrame(filas_rebajas), use_container_width=True, hide_index=True)
 
-            if st.button("PRESS START // GENERAR INFORME", type="primary", use_container_width=True):
+            if st.button("Generar informe estratégico IA", type="primary", use_container_width=True):
                 resumen_contexto = resumen_global_nichos.round(2).to_string(index=False)
                 modo_str = "Con modo cooperativo/multijugador" if tiene_coop else "Para un jugador (Singleplayer)"
                 tags_str = ", ".join(tags_proyecto) if tags_proyecto else "General Indie"
@@ -1857,7 +1791,7 @@ if seccion == "1P // BENCHMARK":
                 texto_respuesta = None
                 clave_limpia = (GEMINI_API_KEY or "").strip()
 
-                with st.spinner("COMPUTING STRATEGY REPORT..."):
+                with st.spinner("Generando informe estratégico..."):
                     if clave_limpia.startswith("gsk_"):
                         try:
                             r_groq = requests.post(
@@ -1951,7 +1885,7 @@ if seccion == "1P // BENCHMARK":
 # MÓDULO 02: PRECIOS Y SATURACIÓN POR NICHO + OCÉANOS AZULES
 # ==========================================================
 elif seccion == "2P // NICHOS":
-    st.subheader("STAGE 02 // Precios y Saturación por Nicho")
+    st.subheader("Stage 02 — Precios y Saturación por Nicho")
 
     f1, f2, f3 = st.columns([2.2, 1.2, 1])
     etiquetas_sel = f1.multiselect(
@@ -2015,7 +1949,7 @@ elif seccion == "2P // NICHOS":
         st.write("")
         col_g1, col_g2 = st.columns(2, gap="large")
         with col_g1:
-            st.markdown("#### CRT Radar // Saturación vs. Satisfacción")
+            st.markdown("#### Saturación vs. Satisfacción")
             fig_scatter = px.scatter(
                 resumen_nichos,
                 x="juegos_publicados",
@@ -2023,7 +1957,7 @@ elif seccion == "2P // NICHOS":
                 size="precio_mediano",
                 color="etiqueta",
                 text="etiqueta",
-                color_discrete_sequence=PALETA_ARCADE,
+                color_discrete_sequence=PALETA_GRAFICOS,
                 hover_data={"espectadores_twitch": True, "jugadores_steam": True, "score_arcade": True},
                 labels={
                     "juegos_publicados": "Competencia (Nº de juegos)",
@@ -2037,32 +1971,31 @@ elif seccion == "2P // NICHOS":
             fig_scatter.add_hline(
                 y=resumen_nichos["valoracion_media"].median(),
                 line_dash="dot",
-                line_color="#FF2A6D",
+                line_color="#F43F5E",
             )
             fig_scatter.add_vline(
                 x=resumen_nichos["juegos_publicados"].median(),
                 line_dash="dot",
-                line_color="#FFD700",
+                line_color="#F59E0B",
             )
             fig_scatter.update_traces(textposition="top center")
             st.plotly_chart(estilar_grafico(fig_scatter), use_container_width=True)
 
         with col_g2:
-            st.markdown("#### CRT Spectrum // Distribución de Precios (€)")
+            st.markdown("#### Distribución de Precios (€)")
             fig_box = px.box(
                 df_filtrado,
                 x="etiqueta",
                 y="precio_eur",
                 color="etiqueta",
-                color_discrete_sequence=PALETA_ARCADE,
+                color_discrete_sequence=PALETA_GRAFICOS,
                 labels={"etiqueta": "Subgénero", "precio_eur": "Precio (€)"},
                 height=420,
             )
             fig_box.update_layout(showlegend=False)
             st.plotly_chart(estilar_grafico(fig_box), use_container_width=True)
 
-        # Sweet Spot de precio vs satisfacción
-        st.markdown("#### Sweet Spot // Tramos de Precio vs. Satisfacción y Audiencia")
+        st.markdown("#### Tramos de Precio vs. Satisfacción y Audiencia")
         df_unicos_f = df_filtrado.drop_duplicates(subset=["app_id"]).copy()
         df_unicos_f["tramo_precio"] = pd.cut(
             df_unicos_f["precio_eur"],
@@ -2087,7 +2020,7 @@ elif seccion == "2P // NICHOS":
                 y="Satisfacción ponderada (%)",
                 color="Juegos",
                 text="Satisfacción ponderada (%)",
-                color_continuous_scale=["#05D9E8", "#FFD700", "#FF2A6D"],
+                color_continuous_scale=["#38BDF8", "#2563EB", "#22C55E"],
                 hover_data={"Espectadores Twitch": True, "Juegos": True},
                 height=320,
             )
@@ -2135,7 +2068,7 @@ elif seccion == "2P // NICHOS":
             help="Combina satisfacción ponderada, baja saturación y señal real de Twitch",
         )
         with n_c2:
-            if st.button("🤖 DIAGNOSTICAR ESTOS NICHOS CON IA", use_container_width=True):
+            if st.button("Diagnosticar estos nichos con IA", use_container_width=True):
                 resumen_ia_nichos = resumen_nichos.round(1).to_string(index=False)
                 fallback_n = (
                     f"1. **Nicho destacado:** {top_score_row['etiqueta']} (Score {top_score_row['score_arcade']}/100).\n"
@@ -2258,7 +2191,7 @@ elif seccion == "2P // NICHOS":
             if opciones_salto_nicho:
                 sn_c1, sn_c2 = st.columns([2.4, 1])
                 juego_ir_n = sn_c1.selectbox("Analizar ficha completa en 1P // BENCHMARK:", options=opciones_salto_nicho, key="sel_salto_nicho")
-                if sn_c2.button("↗ ANALIZAR EN 1P", key="btn_salto_nicho", use_container_width=True):
+                if sn_c2.button("↗ Analizar en 1P", key="btn_salto_nicho", use_container_width=True):
                     saltar_a_benchmark(juego_ir_n)
                     st.rerun()
 
@@ -2266,7 +2199,7 @@ elif seccion == "2P // NICHOS":
 # MÓDULO 03: CALENDARIO DE LANZAMIENTO
 # ==========================================================
 elif seccion == "3P // CALENDARIO":
-    st.subheader("STAGE 03 // Calendario de Lanzamiento")
+    st.subheader("Stage 03 — Calendario de Lanzamiento")
 
     if df_cal.empty:
         st.info("No hay próximos lanzamientos registrados todavía.")
@@ -2334,7 +2267,7 @@ elif seccion == "3P // CALENDARIO":
                 y="estrenos",
                 color="categoria_competencia",
                 barmode="stack",
-                color_discrete_map={"AAA / Estudio Grande": "#FF2A6D", "Indie": "#05D9E8"},
+                color_discrete_map={"AAA / Estudio Grande": "#F43F5E", "Indie": "#38BDF8"},
                 labels={"semana_anio": "Semana del año", "estrenos": "Lanzamientos previstos", "categoria_competencia": "Segmento"},
                 height=410,
             )
@@ -2358,7 +2291,7 @@ elif seccion == "3P // CALENDARIO":
 # MÓDULO 04: TRACCIÓN STEAM VS. TWITCH + EVOLUCIÓN HISTÓRICA
 # ==========================================================
 elif seccion == "4P // RADAR VIVO":
-    st.subheader("STAGE 04 // Tracción Steam vs. Twitch")
+    st.subheader("Stage 04 — Tracción Steam vs. Twitch")
 
     if df_pulso.empty:
         st.info("El sincronizador automático está recopilando la primera muestra en vivo...")
@@ -2377,7 +2310,7 @@ elif seccion == "4P // RADAR VIVO":
             y="espectadores_twitch",
             size="canales_emitiendo_twitch",
             color="canales_emitiendo_twitch",
-            color_continuous_scale=["#05D9E8", "#FF2A6D", "#FFD700"],
+            color_continuous_scale=["#38BDF8", "#2563EB", "#22C55E"],
             hover_name="nombre_juego",
             log_x=True,
             log_y=True,
@@ -2396,9 +2329,9 @@ elif seccion == "4P // RADAR VIVO":
             y=0.96,
             text="ALTO POTENCIAL EN DIRECTOS",
             showarrow=False,
-            font=dict(size=12, color="#060712"),
-            bgcolor="#FFD700",
-            bordercolor="#060712",
+            font=dict(size=12, color="#FFFFFF"),
+            bgcolor="#2563EB",
+            bordercolor="#38BDF8",
             borderpad=5,
         )
         fig_pulso.add_annotation(
@@ -2409,8 +2342,8 @@ elif seccion == "4P // RADAR VIVO":
             text="BOSSES GLOBALES",
             showarrow=False,
             font=dict(size=12, color="#FFFFFF"),
-            bgcolor="#FF2A6D",
-            bordercolor="#060712",
+            bgcolor="#F43F5E",
+            bordercolor="#0F172A",
             borderpad=5,
         )
         fig_pulso.add_annotation(
@@ -2420,9 +2353,9 @@ elif seccion == "4P // RADAR VIVO":
             y=0.04,
             text="TRACCIÓN ORGÁNICA STEAM",
             showarrow=False,
-            font=dict(size=12, color="#060712"),
-            bgcolor="#05D9E8",
-            bordercolor="#060712",
+            font=dict(size=12, color="#0F172A"),
+            bgcolor="#38BDF8",
+            bordercolor="#0F172A",
             borderpad=5,
         )
 
@@ -2463,7 +2396,7 @@ elif seccion == "4P // RADAR VIVO":
         )
 
         st.write("")
-        if st.button("🤖 ANALIZAR TRACCIÓN STEAM VS. TWITCH CON IA", use_container_width=True):
+        if st.button("Analizar tracción Steam vs. Twitch con IA", use_container_width=True):
             top5_pulso = df_pulso.head(5)[
                 ["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch"]
             ].to_string(index=False)
@@ -2481,7 +2414,7 @@ elif seccion == "4P // RADAR VIVO":
 
         st.divider()
 
-        st.subheader("BOSS LOG // Histórico Steam vs. Twitch")
+        st.subheader("Histórico Steam vs. Twitch")
         h_c1, h_c2 = st.columns([1, 2.2])
         dias_hist = h_c1.selectbox(
             "Ventana temporal:",
@@ -2531,7 +2464,7 @@ elif seccion == "4P // RADAR VIVO":
                         y="jugadores_steam",
                         color="nombre_juego",
                         markers=True,
-                        color_discrete_sequence=PALETA_ARCADE,
+                        color_discrete_sequence=PALETA_GRAFICOS,
                         labels={
                             "franja_horaria": "Fecha / Hora (UTC)",
                             "jugadores_steam": "Jugadores Steam",
@@ -2551,7 +2484,7 @@ elif seccion == "4P // RADAR VIVO":
                         y="espectadores_twitch",
                         color="nombre_juego",
                         markers=True,
-                        color_discrete_sequence=PALETA_ARCADE,
+                        color_discrete_sequence=PALETA_GRAFICOS,
                         labels={
                             "franja_horaria": "Fecha / Hora (UTC)",
                             "espectadores_twitch": "Espectadores Twitch",
@@ -2570,7 +2503,7 @@ elif seccion == "4P // RADAR VIVO":
                     mime="text/csv",
                 )
 
-        with st.expander("High-Scores // Ranking en tiempo real", expanded=False):
+        with st.expander("Ranking en tiempo real", expanded=False):
             st.dataframe(
                 df_pulso[["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch", "fecha_hora"]],
                 use_container_width=True,
@@ -2580,6 +2513,6 @@ elif seccion == "4P // RADAR VIVO":
             if opciones_salto_pulso:
                 sp_c1, sp_c2 = st.columns([2.4, 1])
                 juego_ir_p = sp_c1.selectbox("Analizar ficha completa en 1P // BENCHMARK:", options=opciones_salto_pulso, key="sel_salto_pulso")
-                if sp_c2.button("↗ ANALIZAR EN 1P", key="btn_salto_pulso", use_container_width=True):
+                if sp_c2.button("↗ Analizar en 1P", key="btn_salto_pulso", use_container_width=True):
                     saltar_a_benchmark(juego_ir_p)
                     st.rerun()
