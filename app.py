@@ -532,6 +532,100 @@ st.markdown(
     div[data-testid="stAlert"] strong {
         color: #39FF14 !important;
     }
+
+    /* ==========================================================
+       FIX DE CONTRASTE Y LEGIBILIDAD GLOBAL (LETRAS INVISIBLES)
+       ========================================================== */
+
+    /* 1) Asegurar texto claro en cualquier párrafo, span, label o lista */
+    .stApp p, .stApp li, .stApp label, .stApp span:not([data-testid="stIconMaterial"]) {
+        color: #F4F6FF !important;
+    }
+
+    /* 2) Botones secundarios y de descarga (fondo cian #05D9E8 -> texto negro obligatorio) */
+    button[kind="secondary"],
+    button[kind="secondary"] p,
+    button[kind="secondary"] span:not([data-testid="stIconMaterial"]),
+    div[data-testid="stDownloadButton"] button,
+    div[data-testid="stDownloadButton"] button p,
+    div[data-testid="stDownloadButton"] button span:not([data-testid="stIconMaterial"]) {
+        color: #060712 !important;
+        font-weight: 700 !important;
+    }
+
+    /* 3) Botones primarios (fondo magenta #FF2A6D -> texto blanco obligatorio) */
+    button[kind="primary"],
+    button[kind="primary"] p,
+    button[kind="primary"] span:not([data-testid="stIconMaterial"]) {
+        color: #FFFFFF !important;
+    }
+
+    /* 4) Radio buttons / botonera de navegación */
+    div[role="radiogroup"] > label p,
+    div[role="radiogroup"] > label span {
+        color: #F4F6FF !important;
+    }
+    div[role="radiogroup"] > label:has(input:checked) p,
+    div[role="radiogroup"] > label:has(input:checked) span {
+        color: #FFD700 !important;
+    }
+
+    /* 5) Inputs, Selectbox, Multiselect, Textarea y sus desplegables */
+    div[data-baseweb="select"] div,
+    div[data-baseweb="select"] span:not([data-testid="stIconMaterial"]),
+    div[data-baseweb="input"] input,
+    textarea,
+    ul[data-baseweb="menu"] li,
+    ul[data-baseweb="menu"] li div,
+    ul[data-baseweb="menu"] li span {
+        color: #F4F6FF !important;
+        background-color: transparent !important;
+    }
+    ul[data-baseweb="menu"] li:hover,
+    ul[data-baseweb="menu"] li[aria-selected="true"] {
+        background-color: #FF2A6D !important;
+        color: #FFD700 !important;
+    }
+
+    /* 6) Expanders y sus títulos */
+    details summary p,
+    details summary span:not([data-testid="stIconMaterial"]) {
+        color: #FFD700 !important;
+    }
+
+    /* 7) Tablas de datos (st.dataframe / st.table) */
+    div[data-testid="stDataFrame"],
+    div[data-testid="stTable"] {
+        background-color: #090B1A !important;
+        color: #F4F6FF !important;
+    }
+    div[data-testid="stTable"] th {
+        background-color: #1D2352 !important;
+        color: #FFD700 !important;
+    }
+    div[data-testid="stTable"] td {
+        color: #F4F6FF !important;
+    }
+
+    /* 8) Cajas de alerta (st.info, st.success, st.warning, st.error) */
+    div[data-testid="stAlert"] p,
+    div[data-testid="stAlert"] li,
+    div[data-testid="stAlert"] span:not([data-testid="stIconMaterial"]),
+    div[data-testid="stAlert"] code {
+        color: #F4F6FF !important;
+    }
+
+    /* 9) Etiquetas de métricas (KPIs) y deltas */
+    div[data-testid="stMetricLabel"] p,
+    div[data-testid="stMetricLabel"] div {
+        color: #9EEAF9 !important;
+    }
+    div[data-testid="stMetricValue"] div {
+        color: #FFD700 !important;
+    }
+    div[data-testid="stMetricDelta"] div {
+        color: #39FF14 !important;
+    }
     </style>
     """,
     unsafe_allow_html=True,
