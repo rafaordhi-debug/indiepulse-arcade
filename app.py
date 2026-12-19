@@ -425,7 +425,7 @@ def tendencias(df):
         if anterior.empty:
             continue
         base=anterior.iloc[(anterior.dia-(hoy.dia-pd.Timedelta(days=30))).abs().argmin()]
-        if base.jugadores<20 or min(base.juegos,hoy.juegos)<3:
+        if pd.isna(base.jugadores) or pd.isna(hoy.jugadores) or base.jugadores<20 or min(base.juegos,hoy.juegos)<3:
             continue
         pct=round(100*(hoy.jugadores/base.jugadores-1),1)
         filas.append({"Nicho":tag,"Jugadores":hoy.jugadores,"Juegos":hoy.juegos,"Δ 30 días %":pct,
@@ -2423,13 +2423,13 @@ def serie_bq(tabla,aid=None):
     except NotFound:
         return pd.DataFrame()
     except Exception as exc:
-        st.warning(f"{tabla} · {type(exc).__name__}")
+        st.warning(f"No se pudo leer el histórico de BigQuery ({type(exc).__name__}). Comprueba la conexión y los permisos.")
         return pd.DataFrame()
 
 
 def sin_hist():
-    st.info(tr("Sin muestras suficientes. Comprueba sync.py y la cobertura del catálogo.",
-               "Not enough samples. Check sync.py and catalog coverage."))
+    st.caption(tr("Aún no hay mediciones suficientes para esta vista.",
+                  "There are not enough measurements for this view yet."))
 
 
 def buscar_similares():
@@ -2865,22 +2865,119 @@ def copiloto():
         st.success("✓")
 
 
+def solo_juegos(df, campo):
+    """Descarta utilidades identificables aun si Steam no responde."""
+    titulos = df[campo].fillna("").astype(str).str.strip().str.casefold()
+    apps = {"wallpaper engine", "obs studio", "lossless scaling", "blender", "steamvr", "vroid studio"}
+    filtro = ~df.app_id.astype(str).isin({"431960", "1905180", "993090", "365670", "250820"})
+    filtro &= ~titulos.isin(apps)
+    filtro &= ~titulos.str.contains(r"\b(?:soundtrack|dedicated server|playtest)\b", regex=True)
+    return df.loc[filtro].copy()
+
+
+def consultar_portada(aid):
+    try:
+        pet = requests.get("https://store.steampowered.com/api/appdetails",
+                           params={"appids": aid, "cc": "es", "l": "spanish"}, timeout=(2, 3))
+        pet.raise_for_status()
+        datos = pet.json()[str(aid)]["data"]
+        return str(datos.get("type") or "").lower(), datos.get("header_image") or ""
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+        return "", ""
+
+
+@st.cache_data(ttl=3600, max_entries=64, show_spinner=False)
+def metadatos_top(ids):
+    from concurrent.futures import ThreadPoolExecutor
+    if not ids:
+        return {}
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        return dict(zip(ids, pool.map(consultar_portada, ids)))
+
+
+def tarjeta_steam(aid, nombre, oficial="", demo=False):
+    """El fondo de reserva ocupa el mismo espacio incluso si el CDN devuelve 404."""
+    aid = int(aid)
+    urls = []
+    if not demo:
+        if isinstance(oficial, str) and re.fullmatch(
+                r"https://[a-zA-Z0-9.-]+\.(?:steamstatic\.com|steamcontent\.com)/[a-zA-Z0-9._~/?&=%+:-]+", oficial):
+            urls.append(oficial)
+        urls.extend([f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{aid}/header.jpg",
+                     f"https://cdn.cloudflare.steamstatic.com/steam/apps/{aid}/header.jpg"])
+    capas = ",".join("url('" + html.escape(u, quote=True) + "')" for u in dict.fromkeys(urls)) or "none"
+    titulo = html.escape(str(nombre), quote=True)
+    return (f'<div class="ip-cover" role="img" aria-label="{titulo}">'
+            f'<div class="ip-title">{titulo}</div><div class="ip-art" style="background-image:{capas}"></div></div>')
+
+
+def seleccion_inicio(pulso):
+    candidatos = solo_juegos(pulso, "nombre_juego").dropna(subset=["app_id","jugadores_steam"])
+    candidatos = candidatos.drop_duplicates("app_id").nlargest(10, "jugadores_steam")
+    juegos = []
+    for inicio in (0, 5):
+        if len(juegos) >= 5:
+            break
+        grupo = candidatos.iloc[inicio:inicio+5]
+        detalles = {} if DEMO else metadatos_top(tuple(map(int,grupo.app_id)))
+        for r in grupo.itertuples():
+            tipo, cabecera = detalles.get(int(r.app_id), ("",""))
+            if tipo and tipo != "game":
+                continue
+            juegos.append((r, cabecera))
+            if len(juegos) == 5:
+                break
+    return juegos
+
+
 def alertas():
-    eventos=serie_bq("alertas_mercado")
+    eventos = serie_bq("alertas_mercado")
+    hay = False
     if not eventos.empty:
-        eventos=eventos.copy()
-        eventos["★"]=eventos.app_id.astype(str).isin(proyecto["rivales"])
-        st.dataframe(eventos.sort_values(["★","dia"],ascending=False).head(50),hide_index=True,width="stretch")
-    else:
-        st.caption("Sin alertas diarias registradas. El histórico se construye con sync.py.")
+        eventos = eventos.copy()
+        eventos["★"] = eventos.app_id.astype(str).isin(proyecto["rivales"])
+        eventos = eventos.sort_values(["★","dia"], ascending=False).head(50)
+        st.dataframe(eventos[["★","dia","nombre","alerta"]].rename(columns={
+            "dia":tr("Fecha","Date"), "nombre":tr("Juego","Game"), "alerta":tr("Señal","Signal")}),
+            hide_index=True,width="stretch")
+        hay = True
     if proyecto["canales"]:
-        canales=serie_bq("historico_streamers")
+        canales = serie_bq("historico_streamers")
         if not canales.empty:
-            visto=canales[canales.login.isin(proyecto["canales"]) & canales.app_id.astype(str).isin(proyecto["rivales"])].copy()
+            visto = canales[canales.login.isin(proyecto["canales"]) & canales.app_id.astype(str).isin(proyecto["rivales"])].copy()
             if not visto.empty:
-                visto["Juego"]=visto.app_id.map(nombres)
-                st.write("Últimos cruces entre creadores y rivales guardados")
+                visto["Juego"] = visto.app_id.map(nombres)
+                st.write(tr("Últimos cruces entre creadores y rivales guardados","Creators streaming your competitors"))
                 st.dataframe(visto.sort_values("dia",ascending=False).head(15),hide_index=True)
+                hay = True
+    return hay
+
+
+def cambios_inicio():
+    try:
+        hist = cargar_historico_pulso(3)
+    except Exception as exc:
+        st.caption(tr("No se pudo consultar la evolución de las últimas 24 h.","Could not load 24-hour changes."))
+        return None
+    if hist.empty:
+        return False
+    limite = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=24)
+    cambios = movimientos(hist,1)
+    if cambios.empty:
+        return False
+    cambios = cambios[cambios["Última UTC"] >= limite].rename(columns={"AppID":"app_id"})
+    cambios = solo_juegos(cambios,"Juego")
+    if cambios.empty:
+        return False
+    vista = cambios.nlargest(5,"Δ Steam")
+    st.caption(tr("Variación de jugadores y espectadores en 24 h · muestras comparables con margen de 2 h.",
+                  "24-hour change in players and viewers · baseline within 2 hours."))
+    st.dataframe(vista[["Juego","Δ Steam","Steam %","Δ Twitch","Twitch %","Última UTC"]],
+        column_config={"Juego":tr("Juego","Game"),"Última UTC":tr("Última toma (UTC)","Latest (UTC)"),
+            "Δ Steam":tr("Cambio de jugadores","Player change"),"Δ Twitch":tr("Cambio de espectadores","Viewer change"),
+            "Steam %":st.column_config.NumberColumn("Steam",format="%.1f %%"),
+            "Twitch %":st.column_config.NumberColumn("Twitch",format="%.1f %%")},hide_index=True,width="stretch")
+    return True
 
 
 def portada():
@@ -2889,30 +2986,62 @@ def portada():
     a.metric("Steam",f"{df_pulso.jugadores_steam.sum():,.0f}")
     b.metric("Twitch",f"{df_pulso.espectadores_twitch.sum():,.0f}")
     c.metric("Wishlists",f"{proyecto['wishlists']:,}",proyecto["nombre"])
-    st.caption(tr("Últimas muestras disponibles en BigQuery. Cada título puede tener una hora distinta.",
-                  "Latest available samples. Each title can have a different timestamp."))
-    filas=df_pulso.nlargest(5,"jugadores_steam")
-    if len(filas):
-        for col,r in zip(st.columns(len(filas)),filas.itertuples()):
-            if not DEMO:
-                col.image(ficha_url(r.app_id),width="stretch")
-            col.button(r.nombre_juego,key="home"+str(r.app_id),on_click=saltar_a_benchmark,args=(str(r.app_id),))
+    st.caption(tr("Totales del catálogo según la última medición de cada título. Los horarios pueden variar.",
+                  "Catalog totals use the latest sample for each title. Times may vary."))
+    juegos = seleccion_inicio(df_pulso)
+    if juegos:
+        st.markdown("#### "+tr("TOP // Juegos con más jugadores","TOP // Most played games"))
+        with st.container(key="ip_top"):
+            for col,(r,cabecera) in zip(st.columns(len(juegos)),juegos):
+                with col:
+                    st.markdown(tarjeta_steam(r.app_id,r.nombre_juego,cabecera,DEMO),unsafe_allow_html=True)
+                    st.button(str(r.nombre_juego),key="home"+str(r.app_id),on_click=saltar_a_benchmark,
+                              args=(str(r.app_id),),width="stretch",help=str(r.nombre_juego))
+                    fecha = pd.to_datetime(r.fecha_hora,utc=True,errors="coerce")
+                    hora = fecha.strftime("%d/%m %H:%M UTC") if pd.notna(fecha) else "—"
+                    st.caption(f"{int(r.jugadores_steam):,} · {hora}")
+    else:
+        st.caption(tr("Sin mediciones de juegos disponibles.","No game samples available."))
     if not df_cat.empty:
-        oportunidad=df_cat[(df_cat.total_resenas>=100)&(df_cat.porcentaje_positivas>=85)&(df_cat.precio_eur>0)].copy()
+        oportunidad=solo_juegos(df_cat[(df_cat.total_resenas>=100)&(df_cat.porcentaje_positivas>=85)&(df_cat.precio_eur>0)],"nombre")
         oportunidad=oportunidad.merge(df_pulso_resumen,on="app_id",how="inner")
         ocultas=oportunidad[oportunidad.jugadores_steam.between(1,100)].nlargest(5,"porcentaje_positivas")
         if not ocultas.empty:
             st.markdown("#### 💎 HIDDEN GEMS")
-            st.caption("≥100 reseñas, ≥85 % positivas y de 1 a 100 jugadores en la última muestra.")
-            st.dataframe(ocultas[["nombre","precio_eur","total_resenas","porcentaje_positivas","jugadores_steam"]],hide_index=True)
+            st.caption(tr("Juegos de pago con al menos 100 reseñas, un 85 % de positivas o más y entre 1 y 100 jugadores en la última toma.",
+                          "Paid games with at least 100 reviews, 85% positive or better, and 1–100 players at last check."))
+            st.dataframe(ocultas[["nombre","precio_eur","total_resenas","porcentaje_positivas","jugadores_steam"]],
+                column_config={"nombre":st.column_config.TextColumn(tr("Juego","Game"),width="large"),
+                    "precio_eur":st.column_config.NumberColumn(tr("Precio","Price"),format="%.2f €"),
+                    "total_resenas":st.column_config.NumberColumn(tr("Reseñas","Reviews"),format="localized"),
+                    "porcentaje_positivas":st.column_config.NumberColumn(tr("Positivas","Positive"),format="%.1f %%"),
+                    "jugadores_steam":st.column_config.NumberColumn(tr("Jugadores","Players"),format="%d")},
+                hide_index=True,width="stretch")
     st.markdown("#### 🔥 HOT SIGNALS")
-    alertas()
+    hay = alertas()
     ranking=tendencias(serie_bq("historico_nichos"))
     if not ranking.empty:
         st.dataframe(ranking.head(5),column_config={"Serie":st.column_config.LineChartColumn()},hide_index=True)
-    else:
-        sin_hist()
+    if not hay and ranking.empty and cambios_inicio() is False:
+        st.caption(tr("Aún no hay alertas ni mediciones recientes comparables a 24 h. Consulta el estado de la recogida de datos en «Comprobar conexiones».",
+                      "No alerts or recent 24-hour comparisons available. See Check connections for collection status."))
 
+
+st.markdown("""
+<style>
+.ip-cover{width:100%;aspect-ratio:460/215;overflow:hidden;isolation:isolate;position:relative;
+border-radius:8px;display:grid;place-items:center;
+background:linear-gradient(130deg,#133353 0%,#151c44 50%,#43133b 100%);
+box-shadow:inset 0 0 0 1px #36537e}
+.ip-cover .ip-title{max-width:90%;overflow-wrap:anywhere;line-height:1.2;text-align:center;
+color:#dffaff!important;font-size:clamp(.8rem,1.25vw,1.35rem)!important;font-weight:bold}
+.ip-art{position:absolute;inset:0;background-size:cover;background-position:center;background-repeat:no-repeat}
+.st-key-ip_top [data-testid="stButton"] button{width:100%!important;height:3.7rem!important;overflow:hidden}
+.st-key-ip_top [data-testid="stButton"] button p{display:-webkit-box;-webkit-line-clamp:2;
+-webkit-box-orient:vertical;overflow:hidden;line-height:1.15!important}
+[data-testid="stAppViewContainer"] [data-testid="stCaptionContainer"] p{color:#bdcbe8!important}
+</style>
+""",unsafe_allow_html=True)
 
 df_cat = consolidar(cargar_catalogo())
 tags_por_id = df_cat.set_index("app_id")["tags"].to_dict()
@@ -2950,7 +3079,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 3.1</div>
+            <div class="crt-insert-coin">VERSION 3.2</div>
         </div>
         <p class="crt-sub">Consola B2B de 16 bits para estudios independientes: benchmarks en vivo, elasticidad de precios, calendario de lanzamientos y radar de directos.</p>
     </div>
@@ -2996,6 +3125,17 @@ if not DEMO:
                         st.success(f"{PROVEEDOR} · Conexión correcta. Se ha recibido texto.")
         else:
             st.info("Añade GEMINI_API_KEY o GROQ_API_KEY en Secrets.")
+        st.markdown("**"+tr("Recogida de datos","Data collection")+"**")
+        st.caption(tr("Última medición del radar","Latest radar sample")+" · "+sync_txt)
+        if os.getenv("INDIE_EMBEDDED_SYNC","0")=="1":
+            st.caption(tr("Pulso integrado activo. Solo recoge jugadores y audiencia mientras la aplicación está abierta.",
+                          "Embedded pulse enabled. Collects player and viewer counts while the app runs."))
+        else:
+            st.caption(tr("Recogida externa. Esta pantalla solo lee los datos registrados. Las series diarias requieren programar el recolector por separado.",
+                          "External mode. Daily snapshots require a separate scheduled collector."))
+        st.code("python "+Path(__file__).name+" --sync",language="bash")
+        st.caption(tr("Ejecución manual o programada cada 30 minutos, con permisos de escritura en BigQuery. Las tendencias por nicho requieren unos 30 días.",
+                      "Run manually or schedule every 30 minutes with BigQuery write access. Niche trends require about 30 days."))
         if st.button("PING // Steam + Twitch + IA"):
             try:
                 pet=requests.get("https://store.steampowered.com/api/appdetails",params={"appids":next(iter(nombres))},timeout=6)
@@ -3149,8 +3289,8 @@ elif seccion == "1P // BENCHMARK":
             col_ficha, col_metricas = st.columns([1.15, 1], gap="large")
 
             with col_ficha:
-                if d["imagen"]:
-                    st.image(d["imagen"], width="stretch")
+                if d["app_id"]:
+                    st.markdown(tarjeta_steam(d["app_id"],d["nombre"],d["imagen"],DEMO),unsafe_allow_html=True)
 
                 pills_html = "".join(f'<span class="pixel-badge pixel-badge-gold">{html.escape(g)}</span>' for g in d["generos"])
                 pills_html += "".join(f'<span class="pixel-badge">{html.escape(c)}</span>' for c in d["categorias"][:3])
@@ -3207,8 +3347,8 @@ elif seccion == "1P // BENCHMARK":
             for idx, d in enumerate(resultados_vivos):
                 est = d["estimacion"]
                 with cols_comp[idx]:
-                    if d["imagen"]:
-                        st.image(d["imagen"], width="stretch")
+                    if d["app_id"]:
+                        st.markdown(tarjeta_steam(d["app_id"],d["nombre"],d["imagen"],DEMO),unsafe_allow_html=True)
 
                     pills_html = "".join(f'<span class="pixel-badge pixel-badge-gold">{html.escape(g)}</span>' for g in d["generos"][:3])
                     if d["metacritic"]:
@@ -4028,7 +4168,7 @@ elif seccion == "4P // RADAR VIVO":
     radar_v3()
     alertas()
     if df_pulso.empty:
-        st.info("El sincronizador automático está recopilando la primera muestra en vivo...")
+        st.caption("El radar todavía no tiene registros. Consulta «Comprobar conexiones» para revisar la recogida de datos.")
     else:
         c1, c2, c3 = st.columns(3)
         c1.metric(tr("Juegos monitorizados en vivo","Games tracked"), f"{df_pulso['app_id'].nunique():,}")
