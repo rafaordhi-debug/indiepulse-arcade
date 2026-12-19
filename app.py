@@ -1187,6 +1187,119 @@ def estilar_grafico(fig):
     return fig
 
 
+# ==========================================================
+# 4B. UTILIDADES DE VALOR B2B (INFORME HTML + SCORE + COPILOTO IA)
+# ==========================================================
+def calcular_score_nicho_arcade(valoracion_pct, num_juegos, audiencia_twitch=0):
+    """Score 0-100 combinando aceptación ponderada, baja saturación y señal Twitch."""
+    val_norm = min(100.0, max(0.0, float(valoracion_pct)))
+    sat_norm = min(100.0, max(0.0, (float(num_juegos) / 120.0) * 100.0))
+    tw_norm = min(100.0, max(0.0, (float(audiencia_twitch) / 15000.0) * 100.0))
+    if audiencia_twitch > 0:
+        score = (val_norm * 0.45) + ((100.0 - sat_norm) * 0.30) + (tw_norm * 0.25)
+    else:
+        score = (val_norm * 0.60) + ((100.0 - sat_norm) * 0.40)
+    return round(score, 1)
+
+
+def generar_diagnostico_arcade_ia(modulo, resumen_datos, fallback_texto=""):
+    """Consulta Gemini/Groq usando la misma lógica de claves que el Simulador B2B."""
+    clave_limpia = (GEMINI_API_KEY or "").strip()
+    prompt = f"""
+    Eres un analista senior de publicación indie B2B para IndiePulse Arcade.
+    Módulo: {modulo}
+    Datos reales filtrados en pantalla:
+    {resumen_datos}
+
+    Da 3 recomendaciones directas y accionables en español (máximo 110 palabras en total):
+    1. Precio o posicionamiento competitivo.
+    2. Ventana / saturación de mercado.
+    3. Acción táctica en Steam / Twitch.
+    """
+    if clave_limpia.startswith("gsk_"):
+        try:
+            r_groq = requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {clave_limpia}"},
+                json={
+                    "model": "llama-3.3-70b-versatile",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.4,
+                },
+                timeout=20,
+            )
+            if r_groq.status_code == 200:
+                return r_groq.json()["choices"][0]["message"]["content"]
+        except Exception:
+            pass
+    elif clave_limpia:
+        try:
+            client_ai = genai.Client(api_key=clave_limpia)
+            respuesta = client_ai.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt,
+            )
+            return respuesta.text
+        except Exception:
+            pass
+    return fallback_texto or "Activa o revisa tu `GEMINI_API_KEY` en Secrets para obtener el diagnóstico IA en tiempo real."
+
+
+def construir_informe_html_arcade(titulo_proyecto, kpis_dict, recomendaciones_txt, tabla_df=None):
+    """Genera un informe HTML con estética Arcade oscura y versión limpia al imprimir (Ctrl+P -> PDF)."""
+    fecha_str = datetime.now().strftime("%d/%m/%Y %H:%M")
+    kpis_html = "".join(
+        f'<div class="kpi"><div class="lbl">{html.escape(str(k))}</div><div class="val">{html.escape(str(v))}</div></div>'
+        for k, v in kpis_dict.items()
+    )
+    rec_html = html.escape(recomendaciones_txt).replace("\n", "<br>")
+    tabla_html = (
+        tabla_df.to_html(index=False, border=0, classes="data-table")
+        if tabla_df is not None and not tabla_df.empty
+        else ""
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>IndiePulse Arcade - {html.escape(titulo_proyecto)}</title>
+<style>
+  body {{ font-family: Arial, sans-serif; background: #12152E; color: #F4F6FF; margin: 0; padding: 34px; }}
+  .header {{ border-bottom: 4px solid #05D9E8; padding-bottom: 14px; margin-bottom: 24px; }}
+  .brand {{ color: #FFD700; font-weight: bold; letter-spacing: 1px; font-size: 13px; }}
+  h1 {{ margin: 6px 0 4px 0; font-size: 28px; color: #FFFFFF; }}
+  .meta {{ color: #9EEAF9; font-size: 13px; }}
+  .grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 20px 0; }}
+  .kpi {{ background: #090B1A; border: 2px solid #05D9E8; padding: 14px; }}
+  .lbl {{ color: #9EEAF9; font-size: 11px; text-transform: uppercase; font-weight: bold; }}
+  .val {{ font-size: 21px; font-weight: bold; margin-top: 6px; color: #FFD700; }}
+  .box {{ background: #090B1A; border-left: 5px solid #FF2A6D; padding: 16px; line-height: 1.55; }}
+  table.data-table {{ width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 13px; }}
+  table.data-table th {{ background: #1D2352; color: #FFD700; text-align: left; padding: 10px; }}
+  table.data-table td {{ border-bottom: 1px solid #2C3575; padding: 9px 10px; }}
+  @media print {{
+    body {{ background: #FFFFFF; color: #111827; padding: 18px; }}
+    .kpi, .box {{ background: #F9FAFB; border-color: #CBD5E1; color: #111827; }}
+    .val, .brand {{ color: #0F172A; }}
+    table.data-table th {{ background: #E2E8F0; color: #0F172A; }}
+  }}
+</style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">INDIEPULSE ARCADE // INFORME DE LANZAMIENTO B2B</div>
+    <h1>{html.escape(titulo_proyecto)}</h1>
+    <div class="meta">Generado el {fecha_str} · https://indiepulse-arcade-bc7vkf5xnz9w98hpaagj5d.streamlit.app/</div>
+  </div>
+  <div class="grid">{kpis_html}</div>
+  <h3>Diagnóstico estratégico IA</h3>
+  <div class="box">{rec_html}</div>
+  {f"<h3>Referentes / Datos de apoyo</h3>{tabla_html}" if tabla_html else ""}
+</body>
+</html>"""
+
+
 df_cat = cargar_catalogo()
 df_pulso = cargar_pulso_vivo()
 df_cal = cargar_calendario()
@@ -1603,11 +1716,11 @@ if seccion == "1P // BENCHMARK":
                 {resumen_contexto}
 
                 Y en los parámetros concretos del proyecto del estudio:
-                - Etiquetas: {tags_str} ({num_rivales} juegos competidores en catálogo, saturación: {nivel_sat})
-                - Precio previsto: {precio_objetivo:.2f} € (mediana real de este nicho: {mediana_nicho:.2f} €, ingreso neto estimado por copia en lanzamiento tras {iva_medio_pct}% IVA y 30% Steam: {neto_lanzamiento:.2f} €)
-                - Objetivo neto de recuperación: {meta_presupuesto:,} €
-                - Modalidad: {modo_str}
-                - Concepto: {notas_proyecto}
+- Etiquetas: {tags_str} ({num_rivales} juegos competidores en catálogo, saturación: {nivel_sat})
+- Precio previsto: {precio_objetivo:.2f} € (mediana real de este nicho: {mediana_nicho:.2f} €, ingreso neto estimado por copia en lanzamiento tras {iva_medio_pct}% IVA y 30% Steam: {neto_lanzamiento:.2f} €)
+- Objetivo neto de recuperación: {meta_presupuesto:,} €
+- Modalidad: {modo_str}
+- Concepto: {notas_proyecto}
 
                 Redacta un diagnóstico práctico, directo y con cifras concretas sobre: 1) viabilidad del precio y política de rebajas, 2) diferenciación frente a la competencia del nicho y 3) estrategia de visibilidad en Steam y Twitch.
                 """
@@ -1651,9 +1764,9 @@ if seccion == "1P // BENCHMARK":
                         texto_respuesta = f"""
 ### Estudio de Posicionamiento B2B — {tags_str}
 
-* **Análisis de Precio ({precio_objetivo:.2f} €) y Márgenes:** La mediana real de los títulos de pago en **{tags_str}** es de **{mediana_nicho:.2f} €** (tu propuesta está un **{signo_p}{dif_precio_pct}%** respecto a la mediana). Con un ingreso neto aproximado de **{neto_lanzamiento:.2f} € por copia** tras IVA ({iva_medio_pct}%) y la comisión habitual del 30 % de Steam, necesitarías alrededor de **{copias_meta:,} unidades** a precio de lanzamiento para alcanzar tu meta neta de **{meta_presupuesto:,} €**. La banda más competitiva del nicho se mueve entre **{franja_baja:.2f} € y {franja_alta:.2f} €**.
-* **Densidad Competitiva ({num_rivales:,} títulos):** El segmento presenta una saturación **{nivel_sat.lower()}** con una aprobación ponderada del **{aprobacion_nicho:.1f} %**. Combinar una etiqueta de alto volumen con dos etiquetas de mecánica específica ayuda a captar tráfico orgánico en las listas de descubrimiento.
-* **Tracción en Directos y Lanzamiento:** {"El enfoque cooperativo favorece la difusión en Twitch mediante partidas en grupo; prioriza el envío de claves a creadores medianos (50–500 espectadores) 10 días antes del estreno." if tiene_coop else "Al ser una experiencia para un jugador, apoya el lanzamiento en una demo jugable durante Steam Next Fest y en creadores especializados del subgénero."} Revisa el *Calendario* para evitar semanas congestionadas por estrenos del mismo género.
+- **Análisis de Precio ({precio_objetivo:.2f} €) y Márgenes:** La mediana real de los títulos de pago en **{tags_str}** es de **{mediana_nicho:.2f} €** (tu propuesta está un **{signo_p}{dif_precio_pct}%** respecto a la mediana). Con un ingreso neto aproximado de **{neto_lanzamiento:.2f} € por copia** tras IVA ({iva_medio_pct}%) y la comisión habitual del 30 % de Steam, necesitarías alrededor de **{copias_meta:,} unidades** a precio de lanzamiento para alcanzar tu meta neta de **{meta_presupuesto:,} €**. La banda más competitiva del nicho se mueve entre **{franja_baja:.2f} € y {franja_alta:.2f} €**.
+- **Densidad Competitiva ({num_rivales:,} títulos):** El segmento presenta una saturación **{nivel_sat.lower()}** con una aprobación ponderada del **{aprobacion_nicho:.1f} %**. Combinar una etiqueta de alto volumen con dos etiquetas de mecánica específica ayuda a captar tráfico orgánico en las listas de descubrimiento.
+- **Tracción en Directos y Lanzamiento:** {"El enfoque cooperativo favorece la difusión en Twitch mediante partidas en grupo; prioriza el envío de claves a creadores medianos (50–500 espectadores) 10 días antes del estreno." if tiene_coop else "Al ser una experiencia para un jugador, apoya el lanzamiento en una demo jugable durante Steam Next Fest y en creadores especializados del subgénero."} Revisa el *Calendario* para evitar semanas congestionadas por estrenos del mismo género.
                         """
 
                 st.session_state["ultimo_informe_b2b"] = texto_respuesta
@@ -1677,11 +1790,32 @@ if seccion == "1P // BENCHMARK":
                     f"{bloque_ref}\n"
                     f"{st.session_state['ultimo_informe_b2b']}\n"
                 )
-                st.download_button(
-                    label="Descargar estudio de mercado completo (.md)",
+                d_c1, d_c2 = st.columns(2)
+                d_c1.download_button(
+                    label="Descargar estudio completo (.md)",
                     data=informe_md.encode("utf-8"),
                     file_name="estudio_posicionamiento_indie.md",
                     mime="text/markdown",
+                    use_container_width=True,
+                )
+                informe_html_b2b = construir_informe_html_arcade(
+                    titulo_proyecto=f"Estudio {tags_proyecto[0] if tags_proyecto else 'Indie'}",
+                    kpis_dict={
+                        "Rivales en nicho": f"{num_rivales:,}",
+                        "Precio previsto": f"{precio_objetivo:.2f} €",
+                        "Mediana nicho": f"{mediana_nicho:.2f} €",
+                        "Aceptación pond.": f"{aprobacion_nicho:.1f} %",
+                    },
+                    recomendaciones_txt=st.session_state["ultimo_informe_b2b"],
+                    tabla_df=pd.DataFrame(filas_rebajas),
+                )
+                d_c2.download_button(
+                    label="📄 Descargar informe HTML / PDF",
+                    data=informe_html_b2b.encode("utf-8"),
+                    file_name="informe_lanzamiento_indiepulse.html",
+                    mime="text/html",
+                    help="Ábrelo en el navegador y pulsa Ctrl+P → Guardar como PDF",
+                    use_container_width=True,
                 )
 
 # ==========================================================
@@ -1779,6 +1913,35 @@ elif seccion == "2P // NICHOS":
             file_name="analisis_nichos_precios_steam.csv",
             mime="text/csv",
         )
+
+        st.write("")
+        score_top_nicho = calcular_score_nicho_arcade(
+            mejor_val["valoracion_media"],
+            mejor_val["juegos_publicados"],
+            audiencia_twitch=0,
+        )
+        n_c1, n_c2 = st.columns([1, 2.2])
+        n_c1.metric(
+            "SCORE ARCADE TOP NICHO",
+            f"{score_top_nicho} / 100",
+            mejor_val["etiqueta"],
+            help="Combina satisfacción ponderada (60%) y baja saturación relativa (40%)",
+        )
+        with n_c2:
+            if st.button("🤖 DIAGNOSTICAR ESTOS NICHOS CON IA", use_container_width=True):
+                resumen_ia_nichos = resumen_nichos.round(1).to_string(index=False)
+                fallback_n = (
+                    f"1. **Nicho destacado:** {mejor_val['etiqueta']} ({mejor_val['valoracion_media']:.1f}% de aceptación).\n"
+                    f"2. **Hueco menos saturado:** {menor_comp['etiqueta']} con {int(menor_comp['juegos_publicados'])} títulos.\n"
+                    f"3. **Precio de referencia:** mueve el PVP cerca de la mediana de cada subgénero antes de aplicar rebajas."
+                )
+                st.session_state["diagnostico_nichos_ia"] = generar_diagnostico_arcade_ia(
+                    "2P // Precios y Saturación por Nicho",
+                    resumen_ia_nichos,
+                    fallback_texto=fallback_n,
+                )
+            if "diagnostico_nichos_ia" in st.session_state:
+                st.info(st.session_state["diagnostico_nichos_ia"])
 
     st.write("")
     with st.expander("Buscador de Océanos Azules (Cruce de 2 Etiquetas)", expanded=False):
@@ -2058,6 +2221,23 @@ elif seccion == "4P // RADAR VIVO":
             file_name="traccion_steam_twitch_vivo.csv",
             mime="text/csv",
         )
+
+        st.write("")
+        if st.button("🤖 ANALIZAR TRACCIÓN STEAM VS. TWITCH CON IA", use_container_width=True):
+            top5_pulso = df_pulso.head(5)[
+                ["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch"]
+            ].to_string(index=False)
+            fallback_p = (
+                "Prioriza contactar con creadores activos en los títulos con alta audiencia en Twitch "
+                "y menos jugadores simultáneos en Steam: suelen indicar un alto apetito de visualización en directo."
+            )
+            st.session_state["diagnostico_pulso_ia"] = generar_diagnostico_arcade_ia(
+                "4P // Radar Vivo Steam vs. Twitch",
+                top5_pulso,
+                fallback_texto=fallback_p,
+            )
+        if "diagnostico_pulso_ia" in st.session_state:
+            st.info(st.session_state["diagnostico_pulso_ia"])
 
         st.divider()
 
