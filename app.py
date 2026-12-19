@@ -24,6 +24,29 @@ st.set_page_config(
 )
 
 # ==========================================================
+# ESTADO DE NAVEGACIÓN ENTRE MÓDULOS Y MODO LECTURA
+# ==========================================================
+MODULOS_NAV = [
+    "1P // BENCHMARK",
+    "2P // NICHOS",
+    "3P // CALENDARIO",
+    "4P // RADAR VIVO",
+]
+if "nav_modulo" not in st.session_state:
+    st.session_state["nav_modulo"] = MODULOS_NAV[0]
+if "modo_lectura_aplus" not in st.session_state:
+    st.session_state["modo_lectura_aplus"] = False
+if "saltar_a_juego" not in st.session_state:
+    st.session_state["saltar_a_juego"] = None
+
+
+def saltar_a_benchmark(nombre_juego: str):
+    """Guarda el juego elegido y salta directo a 1P // BENCHMARK."""
+    st.session_state["saltar_a_juego"] = str(nombre_juego).strip()
+    st.session_state["nav_modulo"] = "1P // BENCHMARK"
+
+
+# ==========================================================
 # ESTILO RETRO ARCADE & PIXEL ART (16-BIT CRT + TACTILE KEYS)
 # ==========================================================
 st.markdown(
@@ -43,7 +66,7 @@ st.markdown(
         font-size: 1.18rem !important;
     }
 
-    /* Blindar iconos internos de Streamlit (evita que "arrow_right" o "keyboard_arrow_down" salgan como texto) */
+    /* Blindar iconos internos de Streamlit */
     span[data-testid="stIconMaterial"],
     [data-testid="stIconMaterial"] {
         font-family: 'Material Symbols Rounded', 'Material Symbols Outlined', sans-serif !important;
@@ -241,7 +264,7 @@ st.markdown(
         display: none !important;
     }
 
-    /* Monitores CRT individuales para KPIs (Marcadores 16-bit) */
+    /* Monitores CRT individuales para KPIs */
     div[data-testid="stMetric"] {
         background: radial-gradient(circle at center, #14193B 0%, #090B1A 100%) !important;
         border: 3px solid #05D9E8 !important;
@@ -352,7 +375,7 @@ st.markdown(
         margin-bottom: 2px;
     }
 
-    /* Botón Start Principal (Magenta Neón con relieve táctil) */
+    /* Botón Start Principal */
     button[kind="primary"] {
         background-color: #FF2A6D !important;
         border-top: 3px solid #FF8FB3 !important;
@@ -382,7 +405,7 @@ st.markdown(
         border-bottom-width: 3px !important;
     }
 
-    /* Botones secundarios y descarga estilo tecla Arcade Cian/Oro */
+    /* Botones secundarios y descarga */
     button[kind="secondary"],
     div[data-testid="stDownloadButton"] button {
         background-color: #05D9E8 !important;
@@ -418,7 +441,7 @@ st.markdown(
         border-bottom-width: 3px !important;
     }
 
-    /* Inputs, Selectboxes, Multiselects y Textareas estilo terminal CRT */
+    /* Inputs, Selectboxes, Multiselects y Textareas */
     div[data-baseweb="select"] > div,
     div[data-baseweb="input"] > div,
     div[data-baseweb="base-input"] > input,
@@ -489,7 +512,7 @@ st.markdown(
         fill: #FFD700 !important;
     }
 
-    /* Módulos expandibles (st.expander) estilo caja de inventario */
+    /* Módulos expandibles */
     details {
         background-color: #0D1026 !important;
         border: 3px solid #05D9E8 !important;
@@ -514,7 +537,7 @@ st.markdown(
         font-size: 1.3rem !important;
     }
 
-    /* Cajas de alerta estilo cuadro de diálogo RPG */
+    /* Cajas de alerta */
     div[data-testid="stAlert"] {
         background-color: #090B1A !important;
         border: 4px solid #FFD700 !important;
@@ -536,13 +559,9 @@ st.markdown(
     /* ==========================================================
        FIX DE CONTRASTE Y LEGIBILIDAD GLOBAL (LETRAS INVISIBLES)
        ========================================================== */
-
-    /* 1) Asegurar texto claro en cualquier párrafo, span, label o lista */
     .stApp p, .stApp li, .stApp label, .stApp span:not([data-testid="stIconMaterial"]) {
         color: #F4F6FF !important;
     }
-
-    /* 2) Botones secundarios y de descarga (fondo cian #05D9E8 -> texto negro obligatorio) */
     button[kind="secondary"],
     button[kind="secondary"] p,
     button[kind="secondary"] span:not([data-testid="stIconMaterial"]),
@@ -552,15 +571,11 @@ st.markdown(
         color: #060712 !important;
         font-weight: 700 !important;
     }
-
-    /* 3) Botones primarios (fondo magenta #FF2A6D -> texto blanco obligatorio) */
     button[kind="primary"],
     button[kind="primary"] p,
     button[kind="primary"] span:not([data-testid="stIconMaterial"]) {
         color: #FFFFFF !important;
     }
-
-    /* 4) Radio buttons / botonera de navegación */
     div[role="radiogroup"] > label p,
     div[role="radiogroup"] > label span {
         color: #F4F6FF !important;
@@ -569,8 +584,6 @@ st.markdown(
     div[role="radiogroup"] > label:has(input:checked) span {
         color: #FFD700 !important;
     }
-
-    /* 5) Inputs, Selectbox, Multiselect, Textarea y sus desplegables */
     div[data-baseweb="select"] div,
     div[data-baseweb="select"] span:not([data-testid="stIconMaterial"]),
     div[data-baseweb="input"] input,
@@ -586,14 +599,10 @@ st.markdown(
         background-color: #FF2A6D !important;
         color: #FFD700 !important;
     }
-
-    /* 6) Expanders y sus títulos */
     details summary p,
     details summary span:not([data-testid="stIconMaterial"]) {
         color: #FFD700 !important;
     }
-
-    /* 7) Tablas de datos (st.dataframe / st.table) */
     div[data-testid="stDataFrame"],
     div[data-testid="stTable"] {
         background-color: #090B1A !important;
@@ -606,16 +615,12 @@ st.markdown(
     div[data-testid="stTable"] td {
         color: #F4F6FF !important;
     }
-
-    /* 8) Cajas de alerta (st.info, st.success, st.warning, st.error) */
     div[data-testid="stAlert"] p,
     div[data-testid="stAlert"] li,
     div[data-testid="stAlert"] span:not([data-testid="stIconMaterial"]),
     div[data-testid="stAlert"] code {
         color: #F4F6FF !important;
     }
-
-    /* 9) Etiquetas de métricas (KPIs) y deltas */
     div[data-testid="stMetricLabel"] p,
     div[data-testid="stMetricLabel"] div {
         color: #9EEAF9 !important;
@@ -630,6 +635,44 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+# ==========================================================
+# MODO LECTURA RÁPIDA / ALTO CONTRASTE (A+)
+# ==========================================================
+if st.session_state.get("modo_lectura_aplus", False):
+    st.markdown(
+        """
+        <style>
+        .stApp {
+            background-color: #0B1020 !important;
+            background-image: none !important;
+            font-family: Arial, Helvetica, sans-serif !important;
+            font-size: 1.08rem !important;
+        }
+        .stMarkdown p, .stMarkdown li, div[data-testid="stText"],
+        div[data-testid="stAlert"] p, div[data-testid="stAlert"] li,
+        .crt-sub, .crt-cartridge p {
+            font-family: Arial, Helvetica, sans-serif !important;
+            font-size: 1.08rem !important;
+            line-height: 1.55 !important;
+        }
+        h1, h2, h3, h4, .crt-title,
+        div[data-testid="stMetricLabel"] p,
+        div[data-testid="stMetricValue"] div,
+        button[data-baseweb="tab"] p,
+        div[role="radiogroup"] > label p,
+        details summary p {
+            font-family: Arial, Helvetica, sans-serif !important;
+            letter-spacing: 0.02em !important;
+            text-shadow: none !important;
+        }
+        .crt-marquee::after {
+            display: none !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 # ==========================================================
 # 1. CONFIGURACIÓN SILENCIOSA (Lee claves.py en local)
@@ -1259,11 +1302,12 @@ def consultar_juego_en_vivo(termino_busqueda, mapa_nombres_bq=None, multiplicado
 
 def estilar_grafico(fig):
     """Estila cada gráfico como un monitor CRT de 16 bits."""
+    font_fam = "Arial, sans-serif" if st.session_state.get("modo_lectura_aplus", False) else "VT323, monospace"
     fig.update_layout(
         template="plotly_dark",
         paper_bgcolor="#090B1A",
         plot_bgcolor="#060712",
-        font=dict(family="VT323, monospace", color="#F4F6FF", size=15),
+        font=dict(family=font_fam, color="#F4F6FF", size=14 if st.session_state.get("modo_lectura_aplus", False) else 15),
         margin=dict(l=16, r=16, t=38, b=16),
         xaxis=dict(gridcolor="#1D2352", linecolor="#05D9E8", zerolinecolor="#2C3575"),
         yaxis=dict(gridcolor="#1D2352", linecolor="#05D9E8", zerolinecolor="#2C3575"),
@@ -1406,6 +1450,14 @@ mapa_nombre_a_appid = {
     if pd.notnull(row["nombre"])
 }
 
+# Cruce de pulso en vivo por app_id para enriquecer el catálogo y los nichos
+df_pulso_resumen = (
+    df_pulso[["app_id", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch"]]
+    .drop_duplicates(subset=["app_id"])
+    if not df_pulso.empty
+    else pd.DataFrame(columns=["app_id", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch"])
+)
+
 # ==========================================================
 # 5. MARQUESINA CRT Y BOTONERA ARCADE DE 16 BITS
 # ==========================================================
@@ -1429,19 +1481,17 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-nav_col, sync_col = st.columns([5.2, 1])
+nav_col, aplus_col, sync_col = st.columns([4.6, 0.9, 0.9])
 with nav_col:
     seccion = st.radio(
         "Módulo",
-        [
-            "1P // BENCHMARK",
-            "2P // NICHOS",
-            "3P // CALENDARIO",
-            "4P // RADAR VIVO",
-        ],
+        MODULOS_NAV,
         horizontal=True,
         label_visibility="collapsed",
+        key="nav_modulo",
     )
+with aplus_col:
+    st.toggle("A+", key="modo_lectura_aplus", help="Modo lectura rápida y alto contraste")
 with sync_col:
     if st.button("↻ RESET", use_container_width=True):
         st.cache_data.clear()
@@ -1486,18 +1536,29 @@ if seccion == "1P // BENCHMARK":
         if not defaults_comp and catalogo_nombres:
             defaults_comp = catalogo_nombres[:1]
 
+        # Si el usuario saltó desde 2P // NICHOS o 4P // RADAR VIVO, lo precargamos
+        juego_salto = st.session_state.pop("saltar_a_juego", None)
+        if juego_salto and juego_salto in catalogo_nombres:
+            st.session_state["comp_sel_catalogo"] = [juego_salto]
+            st.session_state["comp_juego_extra"] = ""
+        elif juego_salto:
+            st.session_state["comp_sel_catalogo"] = []
+            st.session_state["comp_juego_extra"] = juego_salto
+
         c_sel, c_ext, c_mult = st.columns([2, 1.1, 0.9])
         seleccion_catalogo = c_sel.multiselect(
             "Referentes del catálogo (máx. 3 en total):",
             options=catalogo_nombres,
-            default=defaults_comp,
+            default=st.session_state.get("comp_sel_catalogo", defaults_comp),
             max_selections=3,
             placeholder="Escribe para buscar...",
+            key="comp_sel_catalogo",
         )
         juego_extra = c_ext.text_input(
             "Juego externo o AppID:",
-            value="",
+            value=st.session_state.get("comp_juego_extra", ""),
             placeholder="Ej. Hollow Knight o 413150",
+            key="comp_juego_extra",
         )
         escenario_mult = c_mult.selectbox(
             "Escenario copias/reseña:",
@@ -1927,7 +1988,14 @@ elif seccion == "2P // NICHOS":
     precio_max = f2.slider("Precio máximo (€):", 5.0, 70.0, 40.0, step=1.0)
     solo_pago = f3.toggle("Excluir juegos gratis (F2P)", value=True)
 
-    df_exploded = df_cat.explode("tags").rename(columns={"tags": "etiqueta"})
+    df_exploded = (
+        df_cat.explode("tags")
+        .rename(columns={"tags": "etiqueta"})
+        .merge(df_pulso_resumen, on="app_id", how="left")
+    )
+    df_exploded["jugadores_steam"] = df_exploded["jugadores_steam"].fillna(0)
+    df_exploded["espectadores_twitch"] = df_exploded["espectadores_twitch"].fillna(0)
+
     condicion = (df_exploded["etiqueta"].isin(etiquetas_sel)) & (df_exploded["precio_eur"] <= precio_max)
     if solo_pago:
         condicion = condicion & (df_exploded["precio_eur"] > 0)
@@ -1938,23 +2006,37 @@ elif seccion == "2P // NICHOS":
     else:
         filas_nichos = []
         for et, grp in df_filtrado.groupby("etiqueta"):
+            grp_unicos = grp.drop_duplicates(subset=["app_id"])
+            tw_sum = int(grp_unicos["espectadores_twitch"].sum())
+            st_sum = int(grp_unicos["jugadores_steam"].sum())
+            val_p = round(satisfaccion_ponderada(grp), 1)
+            n_j = grp_unicos["app_id"].nunique()
             filas_nichos.append({
                 "etiqueta": et,
-                "juegos_publicados": grp["app_id"].nunique(),
-                "valoracion_media": round(satisfaccion_ponderada(grp), 1),
-                "precio_mediano": float(grp["precio_eur"].median()),
-                "precio_medio": float(grp["precio_eur"].mean()),
+                "juegos_publicados": n_j,
+                "valoracion_media": val_p,
+                "precio_mediano": float(grp_unicos["precio_eur"].median()),
+                "precio_medio": float(grp_unicos["precio_eur"].mean()),
+                "jugadores_steam": st_sum,
+                "espectadores_twitch": tw_sum,
+                "score_arcade": calcular_score_nicho_arcade(val_p, n_j, audiencia_twitch=tw_sum),
             })
-        resumen_nichos = pd.DataFrame(filas_nichos)
+        resumen_nichos = pd.DataFrame(filas_nichos).sort_values("score_arcade", ascending=False)
 
         mejor_val = resumen_nichos.sort_values("valoracion_media", ascending=False).iloc[0]
         menor_comp = resumen_nichos.sort_values("juegos_publicados", ascending=True).iloc[0]
+        top_score_row = resumen_nichos.iloc[0]
         sat_delta = f"{mejor_val['valoracion_media']:.1f} %" if mejor_val["valoracion_media"] > 0 else "Sin reseñas en BD"
 
-        m1, m2, m3 = st.columns(3)
+        m1, m2, m3, m4 = st.columns(4)
         m1.metric("Juegos en la muestra", f"{df_filtrado['app_id'].nunique():,}")
-        m2.metric("Mayor satisfacción ponderada", mejor_val["etiqueta"], sat_delta)
-        m3.metric("Menor saturación directa", menor_comp["etiqueta"], f"{int(menor_comp['juegos_publicados'])} títulos")
+        m2.metric("Mayor satisfacción", mejor_val["etiqueta"], sat_delta)
+        m3.metric("Menor saturación", menor_comp["etiqueta"], f"{int(menor_comp['juegos_publicados'])} títulos")
+        m4.metric(
+            "Twitch en selección",
+            f"{int(resumen_nichos['espectadores_twitch'].sum()):,}",
+            f"Top: {top_score_row['etiqueta']}",
+        )
 
         st.write("")
         col_g1, col_g2 = st.columns(2, gap="large")
@@ -1968,9 +2050,13 @@ elif seccion == "2P // NICHOS":
                 color="etiqueta",
                 text="etiqueta",
                 color_discrete_sequence=PALETA_ARCADE,
+                hover_data={"espectadores_twitch": True, "jugadores_steam": True, "score_arcade": True},
                 labels={
                     "juegos_publicados": "Competencia (Nº de juegos)",
                     "valoracion_media": "Satisfacción ponderada (%)",
+                    "espectadores_twitch": "Twitch vivo",
+                    "jugadores_steam": "Steam vivo",
+                    "score_arcade": "Score Arcade",
                 },
                 height=420,
             )
@@ -2001,31 +2087,84 @@ elif seccion == "2P // NICHOS":
             fig_box.update_layout(showlegend=False)
             st.plotly_chart(estilar_grafico(fig_box), use_container_width=True)
 
-        st.download_button(
+        # Sweet Spot de precio vs satisfacción
+        st.markdown("#### Sweet Spot // Tramos de Precio vs. Satisfacción y Audiencia")
+        df_unicos_f = df_filtrado.drop_duplicates(subset=["app_id"]).copy()
+        df_unicos_f["tramo_precio"] = pd.cut(
+            df_unicos_f["precio_eur"],
+            bins=[-0.01, 0.0, 9.99, 14.99, 19.99, 29.99, 1000.0],
+            labels=["0 € (F2P)", "0,01–9,99 €", "10–14,99 €", "15–19,99 €", "20–29,99 €", "30+ €"],
+        )
+        filas_tramos = []
+        for tramo, grp_t in df_unicos_f.groupby("tramo_precio", observed=False):
+            if grp_t.empty:
+                continue
+            filas_tramos.append({
+                "Tramo de precio": str(tramo),
+                "Juegos": int(grp_t["app_id"].nunique()),
+                "Satisfacción ponderada (%)": round(satisfaccion_ponderada(grp_t), 1),
+                "Espectadores Twitch": int(grp_t["espectadores_twitch"].sum()),
+            })
+        df_tramos = pd.DataFrame(filas_tramos)
+        if not df_tramos.empty:
+            fig_sweet = px.bar(
+                df_tramos,
+                x="Tramo de precio",
+                y="Satisfacción ponderada (%)",
+                color="Juegos",
+                text="Satisfacción ponderada (%)",
+                color_continuous_scale=["#05D9E8", "#FFD700", "#FF2A6D"],
+                hover_data={"Espectadores Twitch": True, "Juegos": True},
+                height=320,
+            )
+            fig_sweet.update_traces(texttemplate="%{text:.1f}%", textposition="outside")
+            st.plotly_chart(estilar_grafico(fig_sweet), use_container_width=True)
+
+        exp_c1, exp_c2 = st.columns(2)
+        exp_c1.download_button(
             label="Exportar métricas por subgénero (CSV)",
             data=resumen_nichos.round(2).to_csv(index=False).encode("utf-8-sig"),
             file_name="analisis_nichos_precios_steam.csv",
             mime="text/csv",
+            use_container_width=True,
+        )
+        informe_html_nichos = construir_informe_html_arcade(
+            titulo_proyecto="Análisis de Nichos y Precios",
+            kpis_dict={
+                "Juegos muestra": f"{df_filtrado['app_id'].nunique():,}",
+                "Top Score Arcade": f"{top_score_row['score_arcade']} ({top_score_row['etiqueta']})",
+                "Menor saturación": f"{menor_comp['etiqueta']} ({int(menor_comp['juegos_publicados'])})",
+                "Audiencia Twitch": f"{int(resumen_nichos['espectadores_twitch'].sum()):,}",
+            },
+            recomendaciones_txt=st.session_state.get(
+                "diagnostico_nichos_ia",
+                f"Nicho líder por Score Arcade: {top_score_row['etiqueta']} ({top_score_row['score_arcade']}/100). "
+                f"Menor saturación: {menor_comp['etiqueta']} con {int(menor_comp['juegos_publicados'])} títulos.",
+            ),
+            tabla_df=resumen_nichos.round(1),
+        )
+        exp_c2.download_button(
+            label="📄 Descargar informe HTML / PDF",
+            data=informe_html_nichos.encode("utf-8"),
+            file_name="informe_nichos_indiepulse.html",
+            mime="text/html",
+            help="Ábrelo en el navegador y pulsa Ctrl+P → Guardar como PDF",
+            use_container_width=True,
         )
 
         st.write("")
-        score_top_nicho = calcular_score_nicho_arcade(
-            mejor_val["valoracion_media"],
-            mejor_val["juegos_publicados"],
-            audiencia_twitch=0,
-        )
         n_c1, n_c2 = st.columns([1, 2.2])
         n_c1.metric(
             "SCORE ARCADE TOP NICHO",
-            f"{score_top_nicho} / 100",
-            mejor_val["etiqueta"],
-            help="Combina satisfacción ponderada (60%) y baja saturación relativa (40%)",
+            f"{top_score_row['score_arcade']} / 100",
+            top_score_row["etiqueta"],
+            help="Combina satisfacción ponderada, baja saturación y señal real de Twitch",
         )
         with n_c2:
             if st.button("🤖 DIAGNOSTICAR ESTOS NICHOS CON IA", use_container_width=True):
                 resumen_ia_nichos = resumen_nichos.round(1).to_string(index=False)
                 fallback_n = (
-                    f"1. **Nicho destacado:** {mejor_val['etiqueta']} ({mejor_val['valoracion_media']:.1f}% de aceptación).\n"
+                    f"1. **Nicho destacado:** {top_score_row['etiqueta']} (Score {top_score_row['score_arcade']}/100).\n"
                     f"2. **Hueco menos saturado:** {menor_comp['etiqueta']} con {int(menor_comp['juegos_publicados'])} títulos.\n"
                     f"3. **Precio de referencia:** mueve el PVP cerca de la mediana de cada subgénero antes de aplicar rebajas."
                 )
@@ -2137,9 +2276,18 @@ elif seccion == "2P // NICHOS":
             top_tabla = (
                 df_filtrado.drop_duplicates(subset=["app_id"])
                 .sort_values(by=["total_resenas", "porcentaje_positivas"], ascending=False)
-                .head(25)[["nombre", "etiqueta", "precio_eur", "descuento_pct", "total_resenas", "porcentaje_positivas"]]
+                .head(25)[["nombre", "etiqueta", "precio_eur", "descuento_pct", "total_resenas", "porcentaje_positivas", "espectadores_twitch"]]
             )
             st.dataframe(top_tabla, use_container_width=True, hide_index=True)
+
+            # Salto rápido a 1P // BENCHMARK
+            opciones_salto_nicho = top_tabla["nombre"].dropna().unique().tolist()
+            if opciones_salto_nicho:
+                sn_c1, sn_c2 = st.columns([2.4, 1])
+                juego_ir_n = sn_c1.selectbox("Analizar ficha completa en 1P // BENCHMARK:", options=opciones_salto_nicho, key="sel_salto_nicho")
+                if sn_c2.button("↗ ANALIZAR EN 1P", key="btn_salto_nicho", use_container_width=True):
+                    saltar_a_benchmark(juego_ir_n)
+                    st.rerun()
 
 # ==========================================================
 # MÓDULO 03: CALENDARIO DE LANZAMIENTO
@@ -2307,13 +2455,38 @@ elif seccion == "4P // RADAR VIVO":
 
         st.plotly_chart(estilar_grafico(fig_pulso), use_container_width=True)
 
-        st.download_button(
+        p_e1, p_e2 = st.columns(2)
+        p_e1.download_button(
             label="Exportar foto actual Steam vs. Twitch (CSV)",
             data=df_pulso[["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch", "fecha_hora"]]
             .to_csv(index=False)
             .encode("utf-8-sig"),
             file_name="traccion_steam_twitch_vivo.csv",
             mime="text/csv",
+            use_container_width=True,
+        )
+        informe_html_pulso = construir_informe_html_arcade(
+            titulo_proyecto="Radar Vivo Steam vs. Twitch",
+            kpis_dict={
+                "Juegos monitorizados": f"{df_pulso['app_id'].nunique():,}",
+                "Jugadores Steam": f"{int(df_pulso['jugadores_steam'].sum()):,}",
+                "Espectadores Twitch": f"{int(df_pulso['espectadores_twitch'].sum()):,}",
+                "Canales activos": f"{int(df_pulso['canales_emitiendo_twitch'].sum()):,}",
+            },
+            recomendaciones_txt=st.session_state.get(
+                "diagnostico_pulso_ia",
+                "Prioriza contactar con creadores activos en los títulos con alta audiencia en Twitch "
+                "y menor densidad de jugadores simultáneos en Steam.",
+            ),
+            tabla_df=df_pulso[["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch"]].head(15),
+        )
+        p_e2.download_button(
+            label="📄 Descargar informe HTML / PDF",
+            data=informe_html_pulso.encode("utf-8"),
+            file_name="informe_radar_vivo_indiepulse.html",
+            mime="text/html",
+            help="Ábrelo en el navegador y pulsa Ctrl+P → Guardar como PDF",
+            use_container_width=True,
         )
 
         st.write("")
@@ -2430,3 +2603,10 @@ elif seccion == "4P // RADAR VIVO":
                 use_container_width=True,
                 hide_index=True,
             )
+            opciones_salto_pulso = df_pulso["nombre_juego"].dropna().unique().tolist()
+            if opciones_salto_pulso:
+                sp_c1, sp_c2 = st.columns([2.4, 1])
+                juego_ir_p = sp_c1.selectbox("Analizar ficha completa en 1P // BENCHMARK:", options=opciones_salto_pulso, key="sel_salto_pulso")
+                if sp_c2.button("↗ ANALIZAR EN 1P", key="btn_salto_pulso", use_container_width=True):
+                    saltar_a_benchmark(juego_ir_p)
+                    st.rerun()
