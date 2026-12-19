@@ -1,4 +1,4 @@
-"""INDIEPULSE V3. streamlit run indiepulse.py | python indiepulse.py --sync"""
+# INDIEPULSE V3. streamlit run app.py | python app.py --sync
 import sys
 if __name__ == "__main__" and sys.argv[1:] == ["--sync"]:
     """Ejecutar python sync.py cada 30 minutos con un único programador externo."""
@@ -270,7 +270,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 from pathlib import Path
-"""Cálculos de INDIEPULSE. Sin llamadas de red ni estado de Streamlit."""
+# Cálculos de INDIEPULSE. Sin llamadas de red ni estado de Streamlit.
 import json
 import math
 import re
@@ -455,7 +455,7 @@ def ranking_creadores(df,ids,idioma):
                       "Afinidad %":round(100*afinidad),"Idioma":lengua,"Cuota %":round(cuota*100,1),"Twitch":"https://twitch.tv/"+canal})
     return pd.DataFrame(filas).sort_values("Score",ascending=False) if filas else pd.DataFrame()
 
-"""Datos de prueba deterministas. No se conectan a servicios ni se escriben en la nube."""
+# Datos de prueba deterministas. No se conectan a servicios ni se escriben en la nube.
 import pandas as pd
 import numpy as np
 
