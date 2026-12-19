@@ -293,6 +293,13 @@ def nuevo(nombre):
                 planes=[], serie={}, filtros={}, chat=[], concepto="", memoria="", confirmado=False)
 
 
+def actualizar_proyecto(p):
+    """Migra en el mismo objeto tanto sesiones abiertas como proyectos de studio.json."""
+    p.setdefault("confirmado", False)
+    p.setdefault("memoria", "")
+    return p
+
+
 def validar_proyectos(raw):
     if len(raw)>5000000:
         raise ValueError
@@ -305,8 +312,7 @@ def validar_proyectos(raw):
         return type(x) in (float,int) and 0<=x<=lim and math.isfinite(x)
     for p in data:
         if isinstance(p,dict):
-            p.setdefault("memoria","")
-            p.setdefault("confirmado",False)
+            actualizar_proyecto(p)
             if not isinstance(p["memoria"],str) or len(p["memoria"])>4000 or type(p["confirmado"]) is not bool:
                 raise ValueError
         if not isinstance(p,dict) or set(p)!=set(nuevo("")) or not cadena(p['nombre'],100):
@@ -3472,7 +3478,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 3.3</div>
+            <div class="crt-insert-coin">VERSION 3.3.1</div>
         </div>
         <p class="crt-sub">Consola B2B de 16 bits para estudios independientes: benchmarks en vivo, elasticidad de precios, calendario de lanzamientos y radar de directos.</p>
     </div>
@@ -3488,6 +3494,10 @@ div[role="radiogroup"]{gap:5px!important}div[role="radiogroup"]>label{padding:8p
 if DEMO:
     st.warning("DEMO · Datos simulados / Simulated data · Sin conexión a APIs")
 proyectos=st.session_state.setdefault("proyectos",[nuevo("Mi juego")])
+# Streamlit conserva la lista anterior durante una actualización en caliente.
+# Migrar cada proyecto antes de que cualquier pantalla lo lea o lo exporte.
+for proyecto_en_sesion in proyectos:
+    actualizar_proyecto(proyecto_en_sesion)
 nombres={int(k):str(v) for k,v in zip(df_cat.app_id,df_cat.nombre) if pd.notna(v)}
 if "proximo" in st.session_state:
     st.session_state["proyecto_id"]=st.session_state.pop("proximo")
