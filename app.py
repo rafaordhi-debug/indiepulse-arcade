@@ -1,4 +1,4 @@
-# INDIEPULSE V4.0. streamlit run app.py | python app.py --sync
+# INDIEPULSE V4.0.1. streamlit run app.py | python app.py --sync
 import sys
 if __name__ == "__main__" and sys.argv[1:] == ["--sync"]:
     """Ejecutar python app.py --sync cada 30 minutos con un único programador externo."""
@@ -1946,6 +1946,59 @@ def estimar_rendimiento_comercial(total_resenas, precio_base, multiplicador_base
     }
 
 
+class ErrorResenas(Exception):
+    """Diagnóstico público sin cabeceras ni contenido de la respuesta."""
+
+
+@st.cache_data(ttl=1200,max_entries=256,show_spinner=False)
+def pagina_resenas(aid,idioma):
+    params=dict(appid=int(aid),filter=1,languages=[idioma],review_type=0,purchase_type=1,num_per_page=100)
+    for intento in range(2):
+        try:
+            r=requests.get("https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/",
+                           params={"input_json":json.dumps(params,separators=(",",":"))},
+                           headers={"Accept":"application/json"},timeout=(4,12))
+        except (requests.Timeout,requests.ConnectionError) as exc:
+            if not intento:
+                time.sleep(.6)
+                continue
+            raise ErrorResenas("Tiempo de espera agotado." if isinstance(exc,requests.Timeout) else "Sin conexión con la API de Steam.") from exc
+        except requests.RequestException as exc:
+            raise ErrorResenas("Error de transporte al consultar Steam.") from exc
+        if r.status_code in (500,502,503,504) and not intento:
+            time.sleep(.8)
+            continue
+        if r.status_code==429:
+            raise ErrorResenas("HTTP 429 · Límite de Steam. Espera antes de volver a consultar.")
+        if r.status_code!=200:
+            raise ErrorResenas(f"HTTP {r.status_code} · Steam no entregó la muestra.")
+        try:
+            payload=r.json()
+        except ValueError as exc:
+            raise ErrorResenas("HTTP 200 · Steam devolvió contenido distinto de JSON.") from exc
+        obj=payload.get("response") if isinstance(payload,dict) else None
+        if not isinstance(obj,dict) or not any(k in obj for k in ("reviews","query_summary","total_matching")):
+            raise ErrorResenas("Falta la respuesta de reseñas de Steam.")
+        resumen=obj.get("query_summary",{})
+        items=obj.get("reviews",[])
+        if not isinstance(resumen,dict) or not isinstance(items,list):
+            raise ErrorResenas("Formato de reseñas inesperado.")
+        filas=[]
+        for row in items:
+            if not isinstance(row,dict) or type(row.get("voted_up")) is not bool:
+                continue
+            texto=row.get("review")
+            ts=row.get("timestamp_created")
+            filas.append((row["voted_up"],texto.strip()[:420] if isinstance(texto,str) else "",ts if type(ts)==int else 0))
+        if items and not filas:
+            raise ErrorResenas("La muestra no incluye votos válidos.")
+        return resumen,filas
+
+
+def diagnostico_resenas(exc):
+    return str(exc) if isinstance(exc,ErrorResenas) else "Fallo al procesar las reseñas · "+type(exc).__name__
+
+
 def consultar_juego_en_vivo(termino_busqueda, mapa_nombres_bq=None, multiplicador_base=30.0):
     if DEMO:
         return ficha_demo(termino_busqueda, df_cat, df_pulso, estimar_rendimiento_comercial, multiplicador_base)
@@ -2080,34 +2133,19 @@ def consultar_juego_en_vivo(termino_busqueda, mapa_nombres_bq=None, multiplicado
     fuente = "Sin datos"
     total_rev, pos_rev, neg_rev, pct_pos, veredicto_rev = 0, 0, 0, 0.0, "Sin reseñas suficientes"
     try:
-        resp_rev = requests.get(
-            f"https://store.steampowered.com/appreviews/{app_id}",
-            params={
-                "json": "1",
-                "filter": "recent",
-                "review_type": "all",
-                "language": "all",
-                "purchase_type": "all",
-                "num_per_page": "100",
-            },
-            headers=headers,
-            cookies=cookies_edad,
-            timeout=10,
-        )
-        if resp_rev.status_code == 200 and resp_rev.text.strip():
-            rev_res = resp_rev.json().get("query_summary", {})
-            fuente = "Steam" if rev_res.get("total_reviews") else "Sin datos"
-            cutoff = time.time() - 30 * 86400
-            recientes = [r["voted_up"] for r in resp_rev.json().get("reviews", [])
-                         if r.get("timestamp_created", 0) >= cutoff and "voted_up" in r]
-            total_rev = int(rev_res.get("total_reviews", 0))
-            pos_rev = int(rev_res.get("total_positive", 0))
-            neg_rev = int(rev_res.get("total_negative", 0))
-            pct_pos = round((pos_rev / total_rev) * 100, 1) if total_rev > 0 else 0.0
-            desc_en = rev_res.get("review_score_desc", "")
-            veredicto_rev = TRADUCCION_RESENAS.get(desc_en, clasificar_veredicto(pct_pos, total_rev))
-    except Exception:
-        pass
+        rev_res,votos=pagina_resenas(int(app_id),"all")
+        cutoff=time.time()-30*86400
+        recientes=[ok for ok,_,ts in votos if ts>=cutoff]
+        total_rev=int(rev_res.get("total_reviews",0))
+        pos_rev=int(rev_res.get("total_positive",0))
+        neg_rev=int(rev_res.get("total_negative",0))
+        if total_rev>0:
+            fuente="Steam"
+            pct_pos=round(100*pos_rev/total_rev,1)
+            veredicto_rev=TRADUCCION_RESENAS.get(rev_res.get("review_score_desc",""),clasificar_veredicto(pct_pos,total_rev))
+    except Exception as exc:
+        total_rev=0
+        st.caption(f"Steam #{app_id} · "+diagnostico_resenas(exc))
 
     if not total_rev:
         respaldo = mapa_respaldo_cat.get(app_id, {})
@@ -2725,15 +2763,12 @@ def buscar_similares():
                 guardar_rival(i,nombres[i])
 
 
-@st.cache_data(ttl=1200)
 def muestra_reviews(aid,idioma):
     if DEMO:
         return [(True,"Mecánicas originales, buena música"),(False,"Poco contenido y errores de rendimiento"),
                 (False,"La interfaz es confusa y el texto pequeño"),(True,"Excelente música y controles")]
-    r=requests.get(f"https://store.steampowered.com/appreviews/{int(aid)}",
-        params=dict(json=1,filter="recent",language=idioma,purchase_type="all",review_type="all",num_per_page=100),timeout=15)
-    r.raise_for_status()
-    return [(bool(x["voted_up"]),x["review"][:420]) for x in r.json()["reviews"] if x.get("review")]
+    _,filas=pagina_resenas(int(aid),idioma)
+    return [(voto,texto) for voto,texto,_ in filas if texto]
 
 
 def criticas(juegos):
@@ -2745,8 +2780,10 @@ def criticas(juegos):
         if st.button(tr("Leer muestra de Steam","Read Steam sample")):
             try:
                 st.session_state["muestra_v3"]=(aid,lang,muestra_reviews(aid,lang))
-            except Exception:
-                st.error("Steam no devolvió reseñas utilizables.")
+            except Exception as exc:
+                st.session_state.pop("muestra_v3",None)
+                st.warning(f"{opciones[aid]} · Steam #{aid} · "+diagnostico_resenas(exc))
+                return
         elegido,lengua,datos=st.session_state.get("muestra_v3",(None,None,[]))
         if (elegido,lengua)!=(aid,lang):
             return
@@ -3891,8 +3928,11 @@ def auditoria4(p,juegos):
             for juego in juegos:
                 try:
                     opiniones=muestra_reviews(juego["app_id"],"all")
-                except Exception:
-                    st.caption("Sin acceso a reseñas de "+juego["nombre"])
+                except Exception as exc:
+                    st.warning(f"{juego['nombre']} · Steam #{juego['app_id']} · "+diagnostico_resenas(exc))
+                    continue
+                if not opiniones:
+                    st.caption(juego["nombre"]+" · Sin textos en la muestra de Steam.")
                     continue
                 for tema,pat in dic.items():
                     menciones=[t for _,t in opiniones if re.search(pat,t,re.I)]
@@ -3900,6 +3940,7 @@ def auditoria4(p,juegos):
                     filas.append(dict(Juego=juego["nombre"],Tema=tema,Muestra=len(opiniones),Menciones=len(menciones),Peticiones=len(deseos)))
             if filas:
                 df=pd.DataFrame(filas)
+                st.caption(" · ".join(f"{nombre} ({n} reseñas)" for nombre,n in df.groupby("Juego").Muestra.first().items()))
                 st.dataframe(df.groupby("Tema")[["Muestra","Menciones","Peticiones"]].sum().sort_values("Peticiones",ascending=False))
                 st.dataframe(df,hide_index=True)
                 st.caption("Búsqueda léxica en español e inglés, hasta 100 extractos por título. Peticiones aproximadas. Un comentario puede contener varios temas.")
@@ -4564,7 +4605,7 @@ def acciones4(p,consulta=""):
 def interfaz4():
     with st.sidebar:
         st.markdown("### INDIEPULSE")
-        st.caption("BUSINESS EDITION   /   4.0")
+        st.caption("BUSINESS EDITION   /   4.0.1")
         style=st.selectbox("Tema / Theme",["Arcade","Studio Dark","Studio Light"],key="tema4")
         iconos=["▦","⚔","◈","▣","◎","▤","✦","✉","▰"]
         for i,k in enumerate(MODULOS_NAV):
@@ -4852,7 +4893,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 4.0</div>
+            <div class="crt-insert-coin">VERSION 4.0.1</div>
         </div>
         <p class="crt-sub">Consola B2B de 16 bits para estudios independientes: benchmarks en vivo, elasticidad de precios, calendario de lanzamientos y radar de directos.</p>
     </div>
