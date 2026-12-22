@@ -1,4 +1,4 @@
-# INDIEPULSE V5.2. streamlit run app.py | python app.py --sync
+# INDIEPULSE V5.3. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -3047,6 +3047,77 @@ def criticas(juegos):
             st.caption("IA desactivada. El recuento local sigue disponible.")
 
 
+def comparar_pvp53(precios,mix,regional,iva,meta,semana,anual,ventas,wishlists):
+    """Compara precios a demanda constante y calcula las unidades equivalentes."""
+    if (len(precios)!=3 or len(set(precios))!=3 or
+            any(not math.isfinite(x) or not .01<=x<=10**10 for x in precios) or
+            len(mix)!=4 or sum(mix)!=100 or min(mix)<0 or not 0<semana<=anual<=100 or
+            not 0<regional<=100 or iva<0 or meta<=0 or ventas<=0 or wishlists<0):
+        raise ValueError("Supuestos inválidos")
+    base=calcular_plan(precios[0],mix,regional,iva,meta,semana,anual)[0]
+    filas=[]
+    for pvp in precios:
+        neto,copias,_,objetivo=calcular_plan(pvp,mix,regional,iva,meta,semana,anual)
+        equivalentes=math.ceil(ventas*base/neto) if pvp!=precios[0] else ventas
+        filas.append(dict(pvp=pvp,neto=round(neto,3),copias=copias,objetivo=objetivo,
+                          faltan=max(0,objetivo-wishlists),saldo=round(ventas*neto-meta,2),
+                          equivalentes=equivalentes))
+    return filas
+
+
+def panel_pvp53(p,precio,mix,regional,iva,meta,semana,anual,ventas):
+    with st.expander(tr("Comparar tres precios · Año 1","Compare three prices · Year 1")):
+        st.caption(tr("Los tres precios usan la misma mezcla, impuestos, región y conversión. Cambia las alternativas sin tocar la ficha.",
+                      "All three prices share the same mix, taxes, region and conversion. Alternatives leave your project unchanged."))
+        uid=p["v4"]["uid"]
+        a,b,c=st.columns(3)
+        a.metric(tr("PVP base","Base price"),f"{precio:.2f} €")
+        salto=max(.01,round(precio*.2,2))
+        bajos=round(precio-salto,2)
+        valores=(bajos if bajos>0 else round(precio+2*salto,2),round(precio+salto,2))
+        precios=[precio]
+        for j,col in enumerate((b,c)):
+            precios.append(col.number_input(tr("Alternativa ","Alternative ")+str(j+1)+" (€)",min_value=.01,
+                value=max(.01,valores[j]),step=.5,format="%.2f",key=f"alt53_{uid}_{j}"))
+        if any(abs(x-round(x,2))>1e-8 for x in precios):
+            st.info(tr("Usa como máximo dos decimales en los precios.","Use up to two decimals for prices."))
+            return
+        try:
+            filas=comparar_pvp53(precios,mix,regional,iva,meta,semana,anual,ventas,p["wishlists"])
+        except ValueError:
+            st.info(tr("Elige tres precios distintos y positivos y revisa la mezcla y las conversiones.",
+                       "Use three different positive prices and check your mix and conversions."))
+            return
+        etiquetas=tr(["Neto por copia (€)","Copias para recuperar el presupuesto","Wishlists previas necesarias","Wishlists que faltan","Saldo sobre presupuesto (€)","Copias para igualar el neto total base"],
+                     ["Net per copy (€)","Break-even copies","Required pre-launch wishlists","Wishlist gap","Net less budget (€)","Copies to match base net revenue"])
+        columnas=[f"{x:.2f} €" for x in precios]
+        tabla=pd.DataFrame({titulo:[f"{r['neto']:.3f}",str(r["copias"]),str(r["objetivo"]),str(r["faltan"]),f"{r['saldo']:+.2f}",str(r["equivalentes"])] for titulo,r in zip(columnas,filas)},index=etiquetas)
+        st.caption(tr("Ventas supuestas en cada opción","Assumed sales per option")+f" · {ventas:,}  |  "+tr("Presupuesto simulado","Simulated budget")+f" · {meta:,} €  |  Wishlists · {p['wishlists']:,}")
+        st.dataframe(tabla,width="stretch")
+        lectura=[]
+        for r in filas[1:]:
+            delta=r["equivalentes"]-ventas
+            lectura.append(tr(f"A {r['pvp']:.2f} € necesitas {r['equivalentes']:,} copias ({delta:+,}) para igualar el neto de {ventas:,} ventas a {precio:.2f} €.",
+                              f"At €{r['pvp']:.2f}, sell {r['equivalentes']:,} copies ({delta:+,}) to match the net from {ventas:,} sales at €{precio:.2f}."))
+        st.info("  \n".join(lectura))
+        nota=tr("La demanda puede variar con el precio. Las metas suponen que todas las compras proceden de wishlists. Se descuenta un 30 % de plataforma. No se incluyen devoluciones ni publisher.",
+                "Demand can vary with price. Targets assume all purchases come from wishlists. Includes a 30% platform fee. Excludes refunds and publisher share.")
+        st.caption(nota)
+        resumen=tr("Comparativa de precios","Price comparison")+" · "+str(date.today())+" · "+" / ".join(columnas)
+        supuestos=tr(f"Presupuesto {meta} € · Ventas {ventas} · Wishlists {p['wishlists']} · IVA {iva}% · Región {regional}% · Conversión anual {anual}% · Mezcla a 0/−20/−35/−50 % {mix}",
+                     f"Budget €{meta} · Sales {ventas} · Wishlists {p['wishlists']} · VAT {iva}% · Region {regional}% · Annual conversion {anual}% · Mix at 0/−20/−35/−50% {mix}")
+        informe="\n".join([resumen,p["nombre"],supuestos,tabla.to_string(),*lectura,nota])
+        guardar,descargar,abrir=st.columns(3)
+        if guardar.button(tr("Guardar comparativa","Save comparison"),key="guardar53_"+uid,width="stretch"):
+            if informe in p["informes"]:
+                st.caption(tr("Ya figura en Informes.","Already in Reports."))
+            else:
+                p["informes"].append(informe)
+                st.success(tr("Añadida a Informes del proyecto.","Added to project reports."))
+        descargar.download_button(tr("Descargar CSV","Download CSV"),tabla.to_csv(sep=";",index_label=tr("Métrica","Metric")).encode("utf-8-sig"),"comparativa_pvp.csv","text/csv",key="csv53_"+uid,width="stretch")
+        enlace5(abrir,9,0,"ver53_"+uid,tr("Ver informes","View reports"))
+
+
 def financiero(precio,mix,regional,iva,concepto,tags):
     with st.expander("💶 "+tr("Producción, ROI y riesgo","Production, ROI and risk")):
         a,b,c=st.columns(3)
@@ -4951,7 +5022,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,4):"quest mode ventas rebajas precio descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto", (5,5):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves",(8,1):"pptx pitch pdf powerpoint",(9,0):"guardar respuestas dossier", (11,1):"reglas avisos"}
+    sinonimos={(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto", (5,5):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves",(8,1):"pptx pitch pdf powerpoint",(9,0):"guardar respuestas dossier", (11,1):"reglas avisos"}
     opciones=[(i,j) for i in range(len(NAV5)) for j,t in enumerate(nombres5(i)) if q in normal_texto5(t+" "+titulo5(i)+" "+sinonimos.get((i,j),""))] if q else [(5,0),(1,0),(1,4),(2,2),(3,1),(6,0),(9,0)]
     juegos=[i for i,n in nombres.items() if q and (q in normal_texto5(n) or q==str(i))][:5]
     informes=[x for x in proyecto["informes"] if q and q in normal_texto5(x)]
@@ -5362,7 +5433,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 5.2</div>
+            <div class="crt-insert-coin">VERSION 5.3</div>
         </div>
 
     </div>
@@ -5922,6 +5993,8 @@ elif seccion == "1P // BENCHMARK":
                                                "Wishlists previas": [wl_sem, wl_anual]}), hide_index=True)
                 if valido:
                     st.info(plan)
+            if valido and precio_objetivo>0:
+                panel_pvp53(proyecto,precio_objetivo,mix,regional,iva_medio_pct,meta_presupuesto,semana,anual,unidades_previstas)
             if st.button("Guardar concepto, etiquetas y PVP en My Studio"):
                 proyecto.update(concepto=notas_proyecto,etiquetas=list(tags_proyecto),precio=precio_objetivo)
                 st.success("Datos disponibles en AI Copilot. El objetivo de recuperación no cambia el presupuesto guardado.")
