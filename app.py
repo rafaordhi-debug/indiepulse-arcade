@@ -1,4 +1,4 @@
-# INDIEPULSE V5.0. streamlit run app.py | python app.py --sync
+# INDIEPULSE V5.1. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -3253,14 +3253,13 @@ def dossier(p):
 
 def studio():
     p=proyecto
-    st.subheader("5P // "+p["nombre"])
     ficha,tesoro,sim,wishes,pr,files=tabs5(5)
     with sim:
         st.metric(tr("Presupuesto","Budget"),f"{p['presupuesto']:,.0f} €")
         enlace5(st,1,4,"studio5",tr("Simular ventas","Simulate sales"),True)
     with ficha:
         st.button(tr("Abrir el Copiloto de este proyecto","Open project Copilot"),on_click=ir,args=("6P // AI COPILOT",),key="ir6p")
-        st.caption("Guarda primero los cambios del formulario para que 6P use la ficha actualizada.")
+        st.caption("Guarda primero los cambios del formulario para que AI Copilot use la ficha actualizada.")
     tesoro.metric(tr("Presupuesto del proyecto","Project budget"),f"{p['presupuesto']:,.0f} €")
     enlace5(tesoro,5,0,"budget5",tr("Editar presupuesto en Mi proyecto","Edit budget in Project"))
     with files:
@@ -3695,7 +3694,6 @@ def respuesta_local_6p(pregunta,acciones,fuentes):
 def copiloto():
     p=proyecto
     hoy=datetime.now(timezone.utc).date()
-    st.subheader("6P // AI COPILOT")
     ask,mem,hist,comp,risk,act=tabs5(6)
     with ask:
         st.caption("Elige qué datos del proyecto quieres incluir antes de preguntar.")
@@ -3709,7 +3707,7 @@ def copiloto():
         st.button(tr("Editar ficha en My Studio","Edit in My Studio"),on_click=ir,args=("5P // MY STUDIO",),key="editar6p")
     with mem:
         with st.expander(tr("Memoria y decisiones del proyecto","Project memory and decisions"),expanded=not p["memoria"]):
-            st.caption("Anota tu público, mecánicas, presupuesto máximo y decisiones que quieres conservar. Exporta studio.json desde 5P antes de recargar.")
+            st.caption("Anota tu público, mecánicas, presupuesto máximo y decisiones que quieres conservar. Exporta studio.json desde My Studio → Archivos antes de recargar.")
             with st.form("memoria6_"+p["v4"]["uid"]):
                 memoria=st.text_area(tr("Notas para próximas consultas","Notes for future questions"),p["memoria"],max_chars=4000,height=100)
                 if st.form_submit_button(tr("Guardar memoria","Save memory")):
@@ -4310,10 +4308,10 @@ def youtube4(p):
                 c.metric("Visibility Score",f"{score:.0f}/100",help="50 % vistas acumuladas (hasta un millón) y 50 % audiencia Twitch (hasta 10.000), escalas logarítmicas. Muestra de hasta 35 vídeos, sin atribución causal.")
             else:
                 c.metric("Visibility Score","N/D",help="Busca el título exacto del radar para cruzar Twitch.")
-            creador=st.selectbox(tr("Canal para 7P","Channel for 7P"),resumen.index.tolist())
+            creador=st.selectbox(tr("Canal para Marketing","Channel for Marketing"),resumen.index.tolist())
             if st.button(tr("Añadir a contactos de marketing","Add to marketing contacts")):
                 contacto4(v,creador,"YouTube",df[df.canal==creador].autor.iloc[0])
-                st.success("Guardado en 7P.")
+                st.success("Guardado en Marketing.")
 
 
 def contacto4(v,n,t,link):
@@ -4369,7 +4367,6 @@ def perfil4(p,k):
 
 def marketing4(p):
     v=p["v4"]
-    st.subheader("7P // MARKETING HUB")
     st.text(p["nombre"])
     pest=tabs5(7)
     with pest[4]:perfil4(p,"mh")
@@ -4489,7 +4486,7 @@ def editoriales4(p):
                             Reseñas=int(r.total_resenas),Año=next(iter(re.findall(r"\b(?:19|20)\d\d\b",info.get("release_date",{}).get("date",""))),None)))
         v["publishers"]=datos
         if not datos:
-            st.info("No se encontraron editores en estas fichas. Guarda referentes en 1P o revisa Steam.")
+            st.info("No se encontraron editores en estas fichas. Guarda referentes en Benchmark o revisa Steam.")
     if v["publishers"]:
         filas=[]
         for pub,g in pd.DataFrame(v["publishers"]).groupby("Publisher"):
@@ -4505,7 +4502,7 @@ def editoriales4(p):
         st.dataframe(pd.DataFrame(filas).round(2).sort_values("Afinidad %",ascending=False),column_config={"Steam":st.column_config.LinkColumn()},hide_index=True)
         st.caption("Neto estimado con 30 copias/reseña y 56 % del precio. Afinidad por etiquetas del proyecto. Frecuencia calculada entre años extremos observados.")
         pub=st.selectbox("Publisher",filas,format_func=lambda x:x["Publisher"])
-        if st.button(tr("Añadir publisher a 7P","Add publisher to 7P")):
+        if st.button(tr("Añadir publisher a Marketing","Add publisher to Marketing")):
             contacto4(v,pub["Publisher"],"Publisher",pub["Steam"])
             st.success("✓")
 
@@ -4629,7 +4626,6 @@ def exportar_pitch4(p,portada):
 
 
 def publisher4(p):
-    st.subheader("8P // PUBLISHER MODE")
     pub,deck,perfil=tabs5(8)
     with perfil:perfil4(p,"pub")
     with pub:editoriales4(p)
@@ -4961,7 +4957,7 @@ def buscar5():
 
 RUTAS5=[[(5,0),(2,0),(1,0),(1,4),(3,1),(6,0)],[(5,0),(1,0),(5,1),(1,4),(6,0)],[(5,3),(1,2),(7,0),(7,2)],[(3,0),(3,1),(7,3),(6,0)],[(4,0),(4,2),(1,1),(11,1)]]
 
-@st.dialog("START // INDIEPULSE")
+@st.dialog("INDIEPULSE")
 def iniciar5():
     st.write(tr("¿En qué fase está tu juego?","What stage is your game at?"))
     for i,lbl in enumerate(tr(["Tengo una idea","Estoy desarrollando","Busco wishlists","Voy a lanzar","Ya he publicado"],["I have an idea","In development","Growing wishlists","Preparing to launch","Already released"])):
@@ -4996,7 +4992,6 @@ def guia5():
         c.button(tr("Continuar","Continue") if pos<n-1 else tr("Terminar","Finish"),on_click=paso5,args=(1,),type="primary",width="stretch")
 
 def informes5(p):
-    st.subheader(tr("INFORMES // ","REPORTS // ")+p["nombre"])
     docs,planes=tabs5(9)
     with docs:
         if "pendiente_inf5" in st.session_state:
@@ -5004,7 +4999,7 @@ def informes5(p):
         filtro=st.text_input(tr("Buscar en informes y respuestas guardadas","Search saved reports"),key="consulta_inf5")
         textos=[x for x in reversed(p["informes"]) if normal_texto5(filtro) in normal_texto5(x)]
         if not textos:
-            st.info(tr("Sin resultados. Puedes guardar comparativas en 1P y respuestas en 6P.","No results. Save comparisons in 1P and answers in 6P."))
+            st.info(tr("Sin resultados. Puedes guardar comparativas en Benchmark y respuestas en AI Copilot.","No results. Save comparisons in Benchmark and answers in AI Copilot."))
         for j,txt in enumerate(textos):
             with st.expander(f"{len(textos)-j:02d} // "+txt.strip().split("\n")[0][:85]):
                 st.text(txt)
@@ -5245,7 +5240,7 @@ def cambios_inicio():
 
 
 def portada():
-    st.subheader(tr("START // Resumen diario","START // Daily briefing"))
+    st.subheader(tr("Resumen diario","Daily briefing"))
     a,b,c=st.columns(3)
     a.metric("Steam",f"{df_pulso.jugadores_steam.sum():,.0f}")
     b.metric("Twitch",f"{df_pulso.espectadores_twitch.sum():,.0f}")
@@ -5352,7 +5347,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 5.0</div>
+            <div class="crt-insert-coin">VERSION 5.1</div>
         </div>
 
     </div>
@@ -5468,16 +5463,15 @@ resumen_global_nichos = (
 pagos_global = df_cat[df_cat["precio_eur"] > 0]["precio_eur"]
 
 # ==========================================================
-# MÓDULO 01: VALIDAR IDEA Y COMPETIDOR
+# El menú y el encabezado usan la misma etiqueta traducida.
+st.subheader(titulo5(MODULOS_NAV.index(seccion)))
 # ==========================================================
 if seccion==MODULOS_NAV[9]:
     informes5(proyecto)
 elif seccion==MODULOS_NAV[10]:
-    st.subheader(titulo5(10))
     panel_favoritos()
     enlace5(st,1,0,"fav5",tr("Comparar juegos","Compare games"))
 elif seccion==MODULOS_NAV[11]:
-    st.subheader(titulo5(11))
     avisos,reglas=tabs5(11)
     with avisos:
         mensajes=avisos4(proyecto)
@@ -5489,7 +5483,6 @@ elif seccion==MODULOS_NAV[11]:
     with reglas:
         alertas4(proyecto)
 elif seccion=="START":
-    st.subheader(tr("START // MI PROYECTO","START // MY PROJECT"))
     if not proyecto["confirmado"]:
         enlace5(st,5,0,"setup5",tr("Completar mi proyecto · Valores iniciales de ejemplo","Set up project · Example values"))
     inicio5=tabs5(0)
@@ -5507,7 +5500,6 @@ elif seccion=="5P // MY STUDIO":
 elif seccion=="6P // AI COPILOT":
     copiloto()
 elif seccion == "1P // BENCHMARK":
-    st.subheader(tr("STAGE 01 // Benchmark","STAGE 01 // Benchmark"))
 
     tab_comp,rev5,tw5,steam5,tab_sim=tabs5(1)
     with tab_comp, st.expander(tr("Resumen del catálogo","Catalog overview"),expanded=avanzado5):
@@ -5917,7 +5909,7 @@ elif seccion == "1P // BENCHMARK":
                     st.info(plan)
             if st.button("Guardar concepto, etiquetas y PVP en My Studio"):
                 proyecto.update(concepto=notas_proyecto,etiquetas=list(tags_proyecto),precio=precio_objetivo)
-                st.success("Datos disponibles en 6P. El objetivo de recuperación no cambia el presupuesto guardado.")
+                st.success("Datos disponibles en AI Copilot. El objetivo de recuperación no cambia el presupuesto guardado.")
             financiero(precio_objetivo,mix,regional,iva_medio_pct,notas_proyecto,tags_proyecto)
             banda_sim = (f"El 50 % central de los precios de pago va de {pagos_nicho.quantile(.25):.2f} a {pagos_nicho.quantile(.75):.2f} €."
                          if not pagos_nicho.empty else "Sin precios de pago comparables.")
@@ -6019,7 +6011,6 @@ elif seccion == "1P // BENCHMARK":
 # MÓDULO 02: PRECIOS Y SATURACIÓN POR NICHO + OCÉANOS AZULES
 # ==========================================================
 elif seccion == "2P // NICHOS":
-    st.subheader(tr("STAGE 02 // Precios y Saturación por Nicho","STAGE 02 // Niche prices and saturation"))
 
     tabs2=tabs5(2)
     with tabs2[0]:
@@ -6291,7 +6282,7 @@ elif seccion == "2P // NICHOS":
                             f"3. **Precio de referencia:** mueve el PVP cerca de la mediana de cada subgénero antes de aplicar rebajas."
                         )
                         st.session_state["diagnostico_nichos_ia"] = generar_diagnostico_arcade_ia(
-                            "2P // Precios y Saturación por Nicho",
+                            "Nichos · Precios y saturación",
                             resumen_ia_nichos,
                             fallback_texto=fallback_n,
                         )
@@ -6406,14 +6397,13 @@ elif seccion == "2P // NICHOS":
                 opciones_salto_nicho = top_tabla["nombre"].dropna().unique().tolist()
                 if opciones_salto_nicho:
                     sn_c1, sn_c2 = st.columns([2.4, 1])
-                    juego_ir_n = sn_c1.selectbox("Analizar ficha completa en 1P // BENCHMARK:", options=opciones_salto_nicho, key="sel_salto_nicho")
-                    sn_c2.button("↗ ANALIZAR EN 1P", key="btn_salto_nicho", on_click=saltar_a_benchmark, args=(juego_ir_n,))
+                    juego_ir_n = sn_c1.selectbox("Analizar ficha completa en Benchmark", options=opciones_salto_nicho, key="sel_salto_nicho")
+                    sn_c2.button("↗ ABRIR BENCHMARK", key="btn_salto_nicho", on_click=saltar_a_benchmark, args=(juego_ir_n,))
 
     # ==========================================================
 # MÓDULO 03: CALENDARIO DE LANZAMIENTO
 # ==========================================================
 elif seccion == "3P // CALENDARIO":
-    st.subheader(tr("STAGE 03 // Calendario de Lanzamiento","STAGE 03 // Release calendar"))
 
     tabs3=tabs5(3)
     # Fechas editables de https://partner.steamgames.com/doc/marketing/upcoming_events
@@ -6540,7 +6530,6 @@ elif seccion == "3P // CALENDARIO":
 # MÓDULO 04: TRACCIÓN STEAM VS. TWITCH + EVOLUCIÓN HISTÓRICA
 # ==========================================================
 elif seccion == "4P // RADAR VIVO":
-    st.subheader(tr("STAGE 04 // Tracción Steam vs. Twitch","STAGE 04 // Steam vs. Twitch traction"))
     tabs4=tabs5(4)
     st.caption("Fuente · últimas tomas de BigQuery. Puedes fijar juegos y comprobar la categoría de Twitch en High-Scores.")
 
@@ -6663,7 +6652,7 @@ elif seccion == "4P // RADAR VIVO":
                     "y menos jugadores simultáneos en Steam: suelen indicar un alto apetito de visualización en directo."
                 )
                 st.session_state["diagnostico_pulso_ia"] = generar_diagnostico_arcade_ia(
-                    "4P // Radar Vivo Steam vs. Twitch",
+                    "Radar vivo · Steam vs. Twitch",
                     top5_pulso,
                     fallback_texto=fallback_p,
                 )
@@ -6795,8 +6784,8 @@ elif seccion == "4P // RADAR VIVO":
                 opciones_salto_pulso = df_pulso["nombre_juego"].dropna().unique().tolist()
                 if opciones_salto_pulso:
                     sp_c1, sp_c2 = st.columns([2.4, 1])
-                    juego_ir_p = sp_c1.selectbox("Analizar ficha completa en 1P // BENCHMARK:", options=opciones_salto_pulso, key="sel_salto_pulso")
-                    sp_c2.button("↗ ANALIZAR EN 1P", key="btn_salto_pulso", on_click=saltar_a_benchmark, args=(juego_ir_p,))
+                    juego_ir_p = sp_c1.selectbox("Analizar ficha completa en Benchmark", options=opciones_salto_pulso, key="sel_salto_pulso")
+                    sp_c2.button("↗ ABRIR BENCHMARK", key="btn_salto_pulso", on_click=saltar_a_benchmark, args=(juego_ir_p,))
                     if st.button("Verificar categoría de Twitch"):
                         st.caption(comprobar_categoria(juego_ir_p))
                     boton_fijar(df_pulso.loc[df_pulso.nombre_juego == juego_ir_p, "app_id"].iloc[0], juego_ir_p, "radar")
