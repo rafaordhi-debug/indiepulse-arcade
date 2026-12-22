@@ -1,4 +1,4 @@
-# INDIEPULSE V5.3. streamlit run app.py | python app.py --sync
+# INDIEPULSE V5.4. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -3582,6 +3582,14 @@ def historial_6p(tabla, df, dias, nombres_r, hoy):
     return resultado
 
 
+def ventana_wl_6p(p,hoy):
+    puntos={date.fromisoformat(k):int(n) for k,n in p["serie"].items()}
+    ultima=max((d for d in puntos if d<=hoy),default=None)
+    if ultima is None:
+        return []
+    return sorted((d,n) for d,n in puntos.items() if 0<=(ultima-d).days<=30)
+
+
 def diagnostico_6p(p, rivales, series, hoy):
     fuentes,acciones = {},[]
     def dato(ref,texto,fuente,nivel):
@@ -3604,16 +3612,16 @@ def diagnostico_6p(p, rivales, series, hoy):
     dato("W1",f"{p['wishlists']:,} de {p['objetivo']:,} wishlists · faltan {faltan:,}. "
          +(f"Quedan {margen} días. Ritmo necesario {ritmo:,} nuevas al día." if ritmo is not None else "La fecha prevista ya ha llegado.")
          +("" if confirma else " Meta o fecha sin confirmar."),"My Studio · objetivo declarado",1 if confirma else 0)
-    secuencia = sorted((date.fromisoformat(d),v) for d,v in p["serie"].items() if date.fromisoformat(d)<=hoy)
+    secuencia = ventana_wl_6p(p,hoy)
     if len(secuencia)>1:
         fin,ini=secuencia[-1],secuencia[0]
         observado=(fin[1]-ini[1])/(fin[0]-ini[0]).days
-        vigente=(hoy-fin[0]).days<=7
+        vigente=(hoy-fin[0]).days<=7 and fin[1]==p["wishlists"]
         dato("W2",f"Ritmo observado {observado:.1f} wishlists/día entre {ini[0]} y {fin[0]} · {len(secuencia)} registros.",
              "Serie de My Studio",1 if vigente and len(secuencia)>=3 else 0)
         if ritmo and confirma and vigente:
-            accion("Visibilidad","Alto" if observado<ritmo else "Bajo",
-                   "Prueba otra versión de la página de Steam y mide la captación semanal." if observado<ritmo else
+            accion("Visibilidad","Alto" if observado<faltan/margen else "Bajo",
+                   "Prueba otra versión de la página de Steam y mide la captación semanal." if observado<faltan/margen else
                    "Mantén la campaña y vuelve a comprobar el ritmo la próxima semana.","W1","W2")
     if not any(a[0]=="Visibilidad" for a in acciones):
         accion("Visibilidad","Por medir" if faltan else "Meta alcanzada",
@@ -4827,20 +4835,139 @@ def avisos4(p):
     return detectar_avisos(plan,pulso,actual,pasado,lanz,emision)
 
 
+def viabilidad54(p,cal,hoy):
+    """Reglas locales. La prioridad ordena acciones, no estima probabilidades."""
+    filas=[]
+    def add(tipo,tema,dato,paso,modulo,tab):
+        filas.append((tipo,tema,dato,paso,modulo,tab))
+    if not p["confirmado"]:
+        add("pendiente",tr("Ficha provisional","Draft project"),
+            tr("Los valores iniciales pueden ser de ejemplo. Confirma la fecha y el presupuesto antes de evaluar el proyecto.",
+               "Initial values may be examples. Confirm the date and budget before assessing this project."),
+            tr("Completar mi proyecto","Set up project"),5,0)
+        return filas
+    v=p["v4"]
+    caja=tr("Tesorería","Cash flow")
+    saldo=v["cash"]+(v["inflow"]-v["burn"])*v["months"]
+    if v["months"] and not v["burn"]:
+        add("pendiente",caja,tr("Sin gasto mensual registrado. Falta comprobar la cobertura de caja.",
+            "Monthly spending is unset. Cash coverage is unknown."),tr("Revisar gastos","Check spending"),5,1)
+    else:
+        detalle=tr(f"Caja {v['cash']:,} € · saldo previsto en {v['months']} meses {saldo:+,} €.",
+                   f"Cash €{v['cash']:,} · balance in {v['months']} months €{saldo:+,}.")
+        if saldo<0:
+            detalle=tr(f"Con {v['cash']:,} € en caja y {v['burn']-v['inflow']:,} € de gasto neto mensual, faltan {-saldo:,} € para cubrir {v['months']} meses.",
+                       f"With €{v['cash']:,} in cash and monthly net spending of €{v['burn']-v['inflow']:,}, you need €{-saldo:,} more to cover {v['months']} months.")
+        add("riesgo" if saldo<0 else "ok",caja,detalle,tr("Revisar tesorería","Review cash plan"),5,1)
+
+    fecha=date.fromisoformat(p["fecha"])
+    dias=(fecha-hoy).days
+    coste=p["presupuesto"]
+    precio=p["precio"]
+    tema=tr("Recuperación","Break-even")
+    if not coste:
+        add("pendiente",tema,tr("Falta un presupuesto positivo para medir la recuperación.","Set a positive budget to measure break-even."),tr("Editar presupuesto","Edit budget"),5,0)
+    elif p["ingresos"]>=coste:
+        add("ok",tema,tr(f"Neto registrado {p['ingresos']:,.2f} € sobre {coste:,} € de coste.",f"Recorded net €{p['ingresos']:,.2f} vs €{coste:,} cost."),tr("Ver resultados","View results"),5,0)
+    elif dias<=0:
+        add("pendiente",tema,tr(f"Fecha prevista alcanzada. Quedan {coste-p['ingresos']:,.2f} € según el neto registrado. Comprueba la fecha y los ingresos.",
+            f"Planned release date reached. €{coste-p['ingresos']:,.2f} left based on recorded net. Verify date and earnings."),tr("Actualizar resultados","Update results"),5,0)
+    elif precio<=0:
+        add("pendiente",tema,tr("PVP gratuito. La venta de copias no permite estimar la recuperación.","Free game. Unit sales cannot establish break-even."),tr("Revisar monetización","Review monetization"),5,0)
+    else:
+        try:
+            plan=json.loads(p["planes"][-1])
+            neto=plan["neto"]
+            ventas=plan["ventas"]
+            if (plan["pvp"]!=precio or plan["coste"]!=coste or type(neto) not in (int,float)
+                or not 0<neto<=precio or not math.isfinite(coste/neto)
+                or not isinstance(ventas,list) or len(ventas)!=3
+                or not all(type(x)==int and x>=0 for x in ventas) or ventas!=sorted(ventas)):
+                raise ValueError
+            umbral=math.ceil(coste/neto)
+            falta=max(0,umbral-ventas[1])
+            detalle=tr(f"Escenario central del año 1 · {ventas[1]:,} ventas frente a {umbral:,} necesarias con {neto:.3f} € netos por copia.",
+                       f"Year 1 base case · {ventas[1]:,} sales vs {umbral:,} required at €{neto:.3f} net per copy.")
+            if falta:
+                detalle+=tr(f" Faltan {falta:,} copias.",f" Short by {falta:,} copies.")
+            add("riesgo" if falta else "ok",tema,detalle,tr("Revisar simulación","Review simulation"),1,4)
+        except (ValueError,TypeError,KeyError,IndexError,OverflowError,RecursionError):
+            add("pendiente",tema,tr("Falta una simulación compatible con el coste y el PVP actuales. Revisa «Producción, ROI y riesgo».",
+                "No matching cost and price simulation. Check Production, ROI and risk."),tr("Simular ventas","Simulate sales"),1,4)
+    if dias>0:
+        faltan=max(0,p["objetivo"]-p["wishlists"])
+        recientes=ventana_wl_6p(p,hoy)
+        if not faltan:
+            add("ok","Wishlists",tr(f"Meta alcanzada · {p['wishlists']:,} de {p['objetivo']:,}. Comprueba después la conversión.",
+                f"Target reached · {p['wishlists']:,} of {p['objetivo']:,}. Track conversion next."),tr("Ver conversión","See conversion"),5,3)
+        elif len(recientes)<2 or (hoy-recientes[-1][0]).days>7 or recientes[-1][1]!=p["wishlists"]:
+            add("pendiente","Wishlists",tr(f"Faltan {faltan:,} en {dias} días. Registra el total actual y otra medición de los últimos 30 días.",
+                f"{faltan:,} needed in {dias} days. Record the current count and another reading within 30 days."),tr("Registrar wishlists","Record wishlists"),5,3)
+        else:
+            ini,fin=recientes[0],recientes[-1]
+            tiempo=(fin[0]-ini[0]).days
+            cambio=fin[1]-ini[1]
+            lento=cambio*dias<faltan*tiempo
+            detalle=tr(f"En {tiempo} días sumaste {cambio:+,} ({cambio/tiempo:.2f}/día). Faltan {faltan:,} en {dias} días ({faltan/dias:.2f}/día).",
+                f"{cambio:+,} in {tiempo} days ({cambio/tiempo:.2f}/day). Need {faltan:,} in {dias} days ({faltan/dias:.2f}/day).")
+            add("riesgo" if lento else "ok","Wishlists",detalle,tr("Revisar campañas","Review campaigns") if lento else tr("Ver evolución","See growth"),7 if lento else 5,0 if lento else 3)
+        tema=tr("Competencia ±7 días","Competition ±7 days")
+        tags=set(p["etiquetas"])-BASIC41
+        if not tags:
+            add("pendiente",tema,tr("Añade una etiqueta específica para detectar juegos similares.","Add a specific tag to find similar games."),tr("Editar etiquetas","Edit tags"),5,0)
+        elif not {"fecha_prevista","tags","app_id"}.issubset(cal.columns) or cal.empty:
+            add("pendiente",tema,tr("Sin calendario utilizable.","No usable calendar."),tr("Ver calendario","View calendar"),3,0)
+        else:
+            fechas=pd.to_datetime(cal.fecha_prevista,errors="coerce",utc=True).dt.date
+            zona=cal[fechas.map(lambda d:pd.notna(d) and abs((d-fecha).days)<=7)].drop_duplicates("app_id")
+            directos=sum(afinidad41(tags,t)[0]=="Directa" for t in zona.tags)
+            cobertura=fechas.dropna()
+            parcial=(cobertura.empty or cobertura.min()>max(hoy,fecha-timedelta(days=7)) or cobertura.max()<fecha+timedelta(days=7)
+                     or not tags.issubset({t for ts in cal.tags for t in ts})
+                     or any(not set(ts)-BASIC41 for ts in zona.tags))
+            dato=tr(f"{directos} coincidencias directas entre {len(zona)} estrenos registrados alrededor del {fecha}.",
+                    f"{directos} direct matches among {len(zona)} tracked releases around {fecha}.")
+            if parcial:
+                dato+=tr(" Cobertura parcial."," Partial coverage.")
+            add("revisar" if directos else "pendiente" if parcial else "ok",tema,dato,tr("Comparar semanas","Compare weeks"),3,1)
+    return sorted(filas,key=lambda r:("riesgo","revisar","pendiente","ok").index(r[0]))
+
+
+def panel54(p,filas):
+    estados={"riesgo":tr("🔴 Riesgo","🔴 Risk"),"revisar":tr("🟠 Revisar","🟠 Review"),
+             "pendiente":tr("⚪ Por medir","⚪ Missing data"),"ok":tr("🟢 En línea","🟢 On track")}
+    def fila(r,j):
+        tipo,tema,dato,paso,i,k=r
+        a,b=st.columns([2.6,1],vertical_alignment="center")
+        a.markdown("**"+estados[tipo]+" · "+tema+"**")
+        a.write(dato)
+        enlace5(b,i,k,"diag54_"+str(j),paso)
+    with st.container(border=True):
+        if not p["confirmado"]:
+            st.markdown("#### "+tr("Viabilidad · sin evaluar","Viability · not assessed"))
+            fila(filas[0],0)
+            return
+        n=sum(r[0]=="riesgo" for r in filas)
+        pendientes=sum(r[0]=="pendiente" for r in filas)
+        st.markdown("#### "+tr("Diagnóstico de viabilidad","Viability check"))
+        st.caption(tr(f"Riesgos · {n}   /   Por revisar · {sum(r[0]=='revisar' for r in filas)}   /   Por medir · {pendientes}",
+                      f"Risks · {n}   /   Review · {sum(r[0]=='revisar' for r in filas)}   /   Missing data · {pendientes}"))
+        fila(filas[0],0)
+        with st.expander(tr("Ver el resto y cómo se calcula","Other checks and method"),expanded=avanzado5):
+            for j,r in enumerate(filas[1:],1):
+                fila(r,j)
+            st.caption(tr("Datos del proyecto y calendario disponible. La caja supone flujos constantes. El ritmo usa hasta 30 días y una última toma de hace 7 días como máximo. Una coincidencia directa comparte al menos dos tercios de las etiquetas específicas. Al llegar la fecha prevista se omiten captación y competencia previa. Estas comprobaciones no predicen ventas.",
+                          "Uses project data and available calendar. Cash flows are constant. Growth uses up to 30 days with a reading within 7 days. Direct matches share at least two thirds of specific tags. Pre-launch growth and competition are omitted after the planned date. These checks do not predict sales."))
+            enlace5(st,6,4,"diag54_riesgos",tr("Abrir riesgos en AI Copilot","Open AI Copilot risks"))
+
+
 def tablero4(p):
     v=p["v4"]
     hoy=date.today()
     restante=(date.fromisoformat(p["fecha"])-hoy).days
-    meta=max(0,p["objetivo"]-p["wishlists"])
-    ritmo=ritmo4(p)
     a=runway4(v)
-    alertas=[]
-    if a is not None and a<v["months"]:
-        alertas.append(tr("La caja no cubre los meses pendientes.","Runway falls short of production."))
-    if ritmo is not None and restante>0 and ritmo<math.ceil(meta/restante):
-        alertas.append(tr("La captación va por debajo del objetivo.","Wishlist growth is below target."))
-    if not p["confirmado"]:
-        alertas.append(tr("Confirma el presupuesto y la fecha en My Studio.","Confirm budget and date in My Studio."))
+    diagnostico=viabilidad54(p,df_cal,hoy)
+    alertas=[r[2] for r in diagnostico if r[0] in ("riesgo","revisar") or not p["confirmado"]]
     if v["rules"] and "Avisos" in v["panels"]:
         alertas+=avisos4(p)
 
@@ -4851,7 +4978,10 @@ def tablero4(p):
         c.metric(tr("Días al estreno","Days to launch"),restante)
         d.metric(tr("Objetivo","Target")+f" · {p['wishlists']/p['objetivo']:.1%}",f"{p['objetivo']:,}")
         resumen5=tr("Rivales","Rivals")+f" · {len(p['rivales'])}   /   "+tr("Por recuperar","Unrecovered")+f" · {max(0,p['presupuesto']-p['ingresos']):,.0f} €"
-        st.caption(resumen5+"   /   "+f"Runway · {round(a,1) if a is not None else '—'} meses   /   Wishlists por semana · {round(ritmo4(p,7)*7) if ritmo4(p,7) is not None else '—'}   /   Riesgos detectados · {sum(1 for x in alertas if 'caja' in x or 'captación' in x or 'Runway' in x or 'growth' in x)}")
+        semanal=ritmo4(p,7)
+        st.caption(resumen5+"   /   "+tr("Caja en meses","Runway in months")+f" · {round(a,1) if a is not None else '—'}   /   "+tr("Wishlists por semana","Weekly wishlists")+f" · {round(semanal*7) if semanal is not None else '—'}")
+    if "Estado" in v["panels"] or not p["confirmado"]:
+        panel54(p,diagnostico)
     graf,x=st.columns([1.3,1]) if {"Estado","Misiones"}<=set(v["panels"]) else (st,st)
     if "Estado" in v["panels"]:
         with graf.container(border=True):
@@ -5022,7 +5152,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto", (5,5):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves",(8,1):"pptx pitch pdf powerpoint",(9,0):"guardar respuestas dossier", (11,1):"reglas avisos"}
+    sinonimos={(0,0):"diagnostico viabilidad riesgos estudio viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto", (5,5):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves",(8,1):"pptx pitch pdf powerpoint",(9,0):"guardar respuestas dossier", (11,1):"reglas avisos"}
     opciones=[(i,j) for i in range(len(NAV5)) for j,t in enumerate(nombres5(i)) if q in normal_texto5(t+" "+titulo5(i)+" "+sinonimos.get((i,j),""))] if q else [(5,0),(1,0),(1,4),(2,2),(3,1),(6,0),(9,0)]
     juegos=[i for i,n in nombres.items() if q and (q in normal_texto5(n) or q==str(i))][:5]
     informes=[x for x in proyecto["informes"] if q and q in normal_texto5(x)]
@@ -5433,7 +5563,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 5.3</div>
+            <div class="crt-insert-coin">VERSION 5.4</div>
         </div>
 
     </div>
@@ -5569,8 +5699,6 @@ elif seccion==MODULOS_NAV[11]:
     with reglas:
         alertas4(proyecto)
 elif seccion=="START":
-    if not proyecto["confirmado"]:
-        enlace5(st,5,0,"setup5",tr("Completar mi proyecto · Valores iniciales de ejemplo","Set up project · Example values"))
     inicio5=tabs5(0)
     with inicio5[0]:
         tablero4(proyecto)
