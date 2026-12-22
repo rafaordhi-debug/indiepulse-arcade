@@ -1,4 +1,4 @@
-# INDIEPULSE V5.4. streamlit run app.py | python app.py --sync
+# INDIEPULSE V5.5. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -416,9 +416,27 @@ import numpy as np
 import pandas as pd
 
 ESTADOS = ["Pendiente", "Contactado", "Clave enviada", "Juego emitido", "Rechazado", "Sin respuesta"]
-HITOS = [(180,"Publicar página de Steam"),(120,"Presentar tráiler"),(90,"Preparar demo"),
-         (60,"Contactar creadores"),(30,"Iniciar prensa"),(14,"Distribuir claves"),
-         (7,"Publicar tráiler de lanzamiento"),(0,"Lanzamiento"),(-7,"Evaluar ventas y reseñas")]
+# El texto español original identifica los nueve hitos de los proyectos anteriores.
+# Días antes del estreno, título ES/EN, bloqueante recomendado y ayuda ES/EN.
+GUIA55=[
+ (180,"Publicar página de Steam","Publish Steam page",True,"Comprueba que se puede añadir a deseados y que las etiquetas describen la experiencia.","Check wishlisting and review the store tags."),
+ (150,"Medir wishlists de partida","Record baseline wishlists",False,"Guarda la primera medición en Mi proyecto y registra otra la semana siguiente.","Save a first reading in Project and another one next week."),
+ (120,"Presentar tráiler","Reveal trailer",False,"Muestra la mecánica principal y enlaza la página de Steam.","Show core gameplay and link to Steam."),
+ (90,"Preparar demo","Prepare demo",False,"Prueba la instalación y el primer recorrido con jugadores externos.","Check installation and the first playthrough with new players."),
+ (60,"Contactar creadores","Contact creators",False,"Elige canales afines y registra el contacto en Marketing.","Select relevant channels and log outreach in Marketing."),
+ (45,"Revisar campaña de wishlists","Review wishlist campaign",False,"Compara la captación con tu objetivo y decide qué campaña repetir.","Compare growth with the target and decide which campaign to repeat."),
+ (30,"Iniciar prensa","Start press outreach",False,"Comprueba el press kit, los enlaces y los contactos de prensa.","Check the press kit, links and press contacts."),
+ (21,"Probar la versión candidata","Test release candidate",True,"Verifica instalación limpia, mandos, partidas guardadas e idiomas.","Test a clean install, controllers, saves and languages."),
+ (14,"Distribuir claves","Distribute keys",False,"Confirma destinatarios y registra las claves enviadas.","Verify recipients and log key deliveries."),
+ (7,"Publicar tráiler de lanzamiento","Publish launch trailer",False,"Verifica fecha, enlaces y llamada a la acción.","Check date, links and call to action."),
+ (3,"Verificar precio y publicación","Verify pricing and release setup",True,"Revisa precios regionales, versión, hora de salida y permisos de publicación.","Check regional prices, build, launch time and release permissions."),
+ (1,"Preparar soporte y plan de reversión","Prepare support and rollback",True,"Asigna responsables de incidencias y confirma una versión recuperable.","Assign support owners and confirm a recoverable build."),
+ (0,"Lanzamiento","Launch",True,"Publica el juego y verifica la compra, la descarga y el arranque.","Release the game and check purchase, download and startup."),
+ (-1,"Revisar incidencias del estreno","Triage launch issues",True,"Prioriza bloqueos y comunica los problemas conocidos.","Prioritize blockers and share known issues."),
+ (-7,"Evaluar ventas y reseñas","Review sales and feedback",False,"Registra ventas e ingresos y agrupa los problemas frecuentes.","Record sales and earnings and group frequent issues."),
+ (-30,"Evaluar el primer mes","Review the first month",False,"Compara resultados con el presupuesto y decide la siguiente actualización.","Compare results with your budget and plan the next update.")
+]
+HITOS=[(d,t) for d,t,*_ in GUIA55]
 
 
 import io
@@ -3250,16 +3268,95 @@ def recomendar(cal,generos,eventos,hoy):
             st.session_state["top_fechas"]=top.to_dict("records")
 
 
-def ruta():
-    fecha=proyecto["fecha"]
-    st.caption(f"{proyecto['nombre']} · {fecha}")
-    for d,t in agenda(fecha):
-        ok=st.checkbox(f"{d:%d/%m/%Y} · {t}",value=t in proyecto["hechos"],key=f"task_{indice}_{fecha}_{t}")
-        if ok and t not in proyecto["hechos"]:
-            proyecto["hechos"].append(t)
-        elif not ok and t in proyecto["hechos"]:
-            proyecto["hechos"].remove(t)
-    st.download_button("Google Calendar · .ics",calendario_ics(proyecto),"lanzamiento.ics","text/calendar")
+def hoja55(p,hoy):
+    hechos=set(p["hechos"])
+    filas=[]
+    for (fecha,t),(dias,_,en,clave,ayuda,tip) in zip(agenda(p["fecha"]),GUIA55):
+        margen=(fecha-hoy).days
+        fase=0 if dias>0 else 1 if dias==0 else 2
+        prioridad=0 if clave else 1 if margen<=7 else 2
+        filas.append(dict(fecha=fecha,t=t,en=en,ayuda=ayuda,tip=tip,clave=clave,
+                          margen=margen,fase=fase,prioridad=prioridad,ok=t in hechos))
+    return filas
+
+
+def preparacion55(p):
+    previos={t for dias,t in HITOS if dias>0}
+    return len(previos.intersection(p["hechos"])),len(previos)
+
+
+def marcar55(uid,t,key):
+    # La acción va al proyecto que dibujó la casilla, aunque cambie la selección.
+    p=next((x for x in st.session_state["proyectos"] if x["v4"]["uid"]==uid),None)
+    if p is None or t not in dict(HITOS).values():
+        return
+    if st.session_state.get("roles4",{}).get(uid)=="read":
+        return
+    p["hechos"]=[x for x in p["hechos"] if x!=t]
+    if st.session_state.get(key):
+        p["hechos"].append(t)
+
+
+def ruta(compacta=False):
+    p=proyecto
+    uid=p["v4"]["uid"]
+    solo_lectura=st.session_state.get("roles4",{}).get(uid)=="read"
+    hoy=date.today()
+    filas=hoja55(p,hoy)
+    n,total=preparacion55(p)
+    pendientes=[f for f in filas if not f["ok"]]
+    tarde=sum(f["margen"]<0 for f in pendientes)
+    pronto=sum(0<=f["margen"]<=7 for f in pendientes)
+    estreno=date.fromisoformat(p["fecha"])
+    st.progress(n/total,text=tr(f"Preparación · {n/total:.0%} · {n}/{total} tareas previas",f"Readiness · {n/total:.0%} · {n}/{total} pre-launch tasks"))
+    st.caption(tr(f"Estreno · {estreno:%d/%m/%Y}   /   Vencidas · {tarde}   /   Hoy y próximos 7 días · {pronto}",
+                  f"Release · {estreno:%d/%m/%Y}   /   Overdue · {tarde}   /   Today and next 7 days · {pronto}"))
+    if not p["confirmado"]:
+        st.caption(tr("Fecha provisional. Confírmala en My Studio → Mi proyecto.","Provisional date. Confirm it in My Studio → Project."))
+    if solo_lectura:
+        st.caption(tr("Solo lectura.","Read only."))
+    if not compacta:
+        if pendientes:
+            # Una incidencia actual tiene prioridad sobre una campaña previa al estreno.
+            def orden(f):
+                etapa=0 if hoy<estreno else 1 if hoy==estreno else 2
+                return (f["fase"]<etapa, f["margen"]>0, f["prioridad"] if f["margen"]<=0 else 0, f["margen"], f["prioridad"])
+            sig=min(pendientes,key=orden)
+            st.info(tr("Siguiente tarea","Next task")+" · "+tr(sig["t"],sig["en"])+f" · {sig['fecha']:%d/%m/%Y}  \n"+tr(sig["ayuda"],sig["tip"]))
+        else:
+            st.success(tr("Todas las tareas completadas.","All tasks complete."))
+        st.caption(tr("Fechas sugeridas. La preparación excluye el día del estreno y el seguimiento posterior. Al cambiar la fecha, las tareas marcadas se conservan.",
+                      "Suggested dates. Readiness excludes launch day and follow-up. Rescheduling preserves completed tasks."))
+        opciones55=tr(["Todas","Pendientes","Vencidas","Hoy y próximos 7 días","Completadas"],
+                      ["All","Open","Overdue","Today and next 7 days","Done"])
+        filtro=st.selectbox(tr("Mostrar tareas","Show tasks"),range(5),format_func=opciones55.__getitem__,key="filtro55_"+uid)
+        visibles=[f for f in filas if (True,not f["ok"],not f["ok"] and f["margen"]<0,
+                  not f["ok"] and 0<=f["margen"]<=7,f["ok"])[filtro]]
+    else:
+        enlace5(st,5,5,"hoja55",tr("Abrir checklist del proyecto","Open launch checklist"))
+        visibles=filas
+    if not visibles:
+        st.caption(tr("No hay tareas con este filtro.","No tasks match this filter."))
+    fases=tr(["Preparación","Día del estreno","Seguimiento"],["Pre-launch","Launch day","Follow-up"])
+    for fase,nombre in enumerate(fases):
+        grupo=[f for f in visibles if f["fase"]==fase]
+        if not grupo:
+            continue
+        if not compacta:
+            st.markdown("#### "+nombre)
+        for f in grupo:
+            j=next(j for j,(_,t) in enumerate(HITOS) if t==f["t"])
+            key=f"task_55_{uid}_{j}"
+            titulo=tr(f["t"],f["en"])
+            plazo=f["margen"]
+            estado=tr("Hecha","Done") if f["ok"] else tr("Vencida","Overdue") if plazo<0 else tr("Hoy","Today") if plazo==0 else tr(f"En {plazo} días",f"In {plazo} days")
+            prioridad=tr(["Alta","Media","Normal"],["High","Medium","Normal"])[f["prioridad"]]
+            etiqueta=f"{f['fecha']:%d/%m/%Y} · {titulo}"
+            if not compacta:
+                etiqueta+=f" · {estado}"+("" if f["ok"] else " · "+tr("Prioridad ","Priority ")+prioridad)
+            st.checkbox(etiqueta,value=f["ok"],key=key,disabled=solo_lectura,help=tr(f["ayuda"],f["tip"]),
+                        on_change=marcar55,args=(uid,f["t"],key))
+    st.download_button(tr("Descargar calendario (.ics)","Download calendar (.ics)"),calendario_ics(p),"lanzamiento.ics","text/calendar",key="ics55_"+uid)
 
 
 def radar_v3():
@@ -3324,7 +3421,7 @@ def dossier(p):
     <p>{esc(p["concepto"])}</p><p>{esc(", ".join(p["etiquetas"]))}</p>
     <h2>Plan comercial</h2>Equipo de {p["equipo"]} · PVP {p["precio"]:.2f} € · Presupuesto {p["presupuesto"]:,} € · Estreno {esc(p["fecha"])}
     <p>{p["wishlists"]:,} / {p["objetivo"]:,} wishlists · {p["ventas"]:,} copias · Neto registrado {p["ingresos"]:.2f} €</p>
-    {barra('Wishlists',p['wishlists']/p['objetivo'])}{barra('Marketing',len(p['hechos'])/len(HITOS))}
+    {barra('Wishlists',p['wishlists']/p['objetivo'])}{barra('Preparación',preparacion55(p)[0]/preparacion55(p)[1])}
     <h2>Competidores</h2>{esc(", ".join(p["rivales"].values()))}</section>
     <h2>Acciones</h2>{pd.DataFrame(filas).to_html(index=False)}
     <h2>Simulaciones e informes</h2><pre>{esc(chr(10).join(p['planes']+p['informes']))}</pre>"""
@@ -3332,7 +3429,9 @@ def dossier(p):
 
 def studio():
     p=proyecto
-    ficha,tesoro,sim,wishes,pr,files=tabs5(5)
+    ficha,tesoro,sim,wishes,pr,checklist,files=tabs5(5)
+    with checklist:
+        ruta()
     with sim:
         st.metric(tr("Presupuesto","Budget"),f"{p['presupuesto']:,.0f} €")
         enlace5(st,1,4,"studio5",tr("Simular ventas","Simulate sales"),True)
@@ -3372,7 +3471,9 @@ def studio():
                 p["serie"][str(date.today())]=p["wishlists"]
                 recargar4()
         st.progress(min(1.,p["wishlists"]/p["objetivo"]),text=f"Wishlists · {p['wishlists']:,} / {p['objetivo']:,}")
-        st.progress(min(1.,len(p["hechos"])/len(HITOS)),text=f"Marketing · {len(p['hechos'])} / {len(HITOS)}")
+        hechas,total=preparacion55(p)
+        st.progress(hechas/total,text=tr("Preparación","Readiness")+f" · {hechas}/{total}")
+        enlace5(st,5,5,"lista55",tr("Abrir checklist de lanzamiento","Open launch checklist"))
         a,b,c=st.columns(3)
         a.metric(tr("Competidores","Rivals"),len(p["rivales"]))
         b.metric(tr("Contactos","Contacts"),len(p["canales"]))
@@ -3396,8 +3497,7 @@ def studio():
                 except Exception:
                     st.error("Revisa las columnas fecha,wishlists y usa números enteros no negativos.")
     with pr:
-        with st.expander(tr("Calendario de acciones","Launch checklist")):
-            ruta()
+        enlace5(st,5,5,"pr55",tr("Ver checklist de lanzamiento","View launch checklist"))
         with st.expander("PR // "+tr("Campaña y rivales","Campaign and rivals")):
             entrada=st.text_input("Twitch · login",max_chars=30).strip().lower()
             if st.button(tr("Añadir canal","Add channel")) and re.fullmatch("[a-z0-9_]{1,30}",entrada):
@@ -5109,7 +5209,7 @@ NAV5=[
     ("Nichos","Niches","diamond","Explorador|Mapa de calor|Océanos azules|Tendencias|Ideas|Etiquetas","Explore|Heatmap|Blue oceans|Trends|Ideas|Tags"),
     ("Calendario","Calendar","calendar_month","Lanzamientos|Mejores semanas|Simular retraso|Agenda|Eventos y etiquetas","Releases|Best weeks|Delay|Agenda|Events and tags"),
     ("Radar vivo","Live radar","monitor_heart","Jugadores|YouTube|Mayores subidas|Históricos|Creadores","Players|YouTube|Movers|History|Creators"),
-    ("My Studio","My Studio","work","Mi proyecto|Presupuesto|Simulador de ventas|Wishlists|Campaña y rivales|Archivos","Project|Budget|Sales simulator|Wishlists|Campaign and rivals|Files"),
+    ("My Studio","My Studio","work","Mi proyecto|Presupuesto|Simulador de ventas|Wishlists|Campaña y rivales|Checklist|Archivos","Project|Budget|Sales simulator|Wishlists|Campaign and rivals|Checklist|Files"),
     ("AI Copilot","AI Copilot","smart_toy","Consulta|Memoria|Historial|Competidores|Riesgos|Acciones","Ask|Memory|History|Competitors|Risks|Actions"),
     ("Marketing","Marketing","campaign","Campañas|PR y claves|Publicaciones|Press kit|Ficha pública","Campaigns|PR and keys|Posts|Press kit|Studio profile"),
     ("Publishers","Publishers","emoji_events","Buscar publishers|Presentación|Ficha pública","Find publishers|Pitch deck|Studio profile"),
@@ -5152,7 +5252,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(0,0):"diagnostico viabilidad riesgos estudio viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto", (5,5):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves",(8,1):"pptx pitch pdf powerpoint",(9,0):"guardar respuestas dossier", (11,1):"reglas avisos"}
+    sinonimos={(0,0):"diagnostico viabilidad riesgos estudio viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves",(8,1):"pptx pitch pdf powerpoint",(9,0):"guardar respuestas dossier", (11,1):"reglas avisos"}
     opciones=[(i,j) for i in range(len(NAV5)) for j,t in enumerate(nombres5(i)) if q in normal_texto5(t+" "+titulo5(i)+" "+sinonimos.get((i,j),""))] if q else [(5,0),(1,0),(1,4),(2,2),(3,1),(6,0),(9,0)]
     juegos=[i for i,n in nombres.items() if q and (q in normal_texto5(n) or q==str(i))][:5]
     informes=[x for x in proyecto["informes"] if q and q in normal_texto5(x)]
@@ -5171,7 +5271,7 @@ def buscar5():
     if not (opciones or informes or juegos):
         st.caption(tr("Sin coincidencias. Prueba con otra palabra.","No matches. Try another word."))
 
-RUTAS5=[[(5,0),(2,0),(1,0),(1,4),(3,1),(6,0)],[(5,0),(1,0),(5,1),(1,4),(6,0)],[(5,3),(1,2),(7,0),(7,2)],[(3,0),(3,1),(7,3),(6,0)],[(4,0),(4,2),(1,1),(11,1)]]
+RUTAS5=[[(5,0),(2,0),(1,0),(1,4),(3,1),(6,0)],[(5,0),(1,0),(5,1),(1,4),(6,0)],[(5,3),(1,2),(7,0),(7,2)],[(5,5),(3,0),(3,1),(7,3),(6,0)],[(4,0),(4,2),(1,1),(11,1)]]
 
 @st.dialog("INDIEPULSE")
 def iniciar5():
@@ -5563,7 +5663,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 5.4</div>
+            <div class="crt-insert-coin">VERSION 5.5</div>
         </div>
 
     </div>
@@ -6690,7 +6790,7 @@ elif seccion == "3P // CALENDARIO":
             recomendar(cal,generos,eventos,hoy)
         with tabs3[3]:
             with st.expander("My Studio // Hoja de ruta"):
-                ruta()
+                ruta(compacta=True)
         with tabs3[0]:
             totales = vista.groupby("lunes").app_id.nunique().reindex(eje, fill_value=0)
             completas = totales[(eje >= hoy) & (eje + 6 * dia <= fin) & (eje + 6 * dia <= cal.dia.max())]
