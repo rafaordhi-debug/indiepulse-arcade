@@ -1,4 +1,4 @@
-# INDIEPULSE V5.1. streamlit run app.py | python app.py --sync
+# INDIEPULSE V5.2. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -540,6 +540,8 @@ def salir4():
     except Exception:
         pass
     st.session_state.clear()
+    if "seccion" in st.query_params:
+        del st.query_params["seccion"]
 
 
 def serializar(obj):
@@ -933,8 +935,14 @@ MODULOS_NAV = [
     "7P // MARKETING HUB",
     "8P // PUBLISHER MODE",
 ]
-if "nav_modulo" not in st.session_state:
-    st.session_state["nav_modulo"] = MODULOS_NAV[0]
+# Ruta pública limitada al módulo. Nunca incluir nombres, IDs ni datos de proyecto.
+MODULOS_NAV.extend(["INFORMES","FAVORITOS","ALERTAS"])
+RUTAS_MODULO=("inicio","benchmark","nichos","calendario","radar","my-studio",
+              "copilot","marketing","publishers","informes","favoritos","alertas")
+if st.session_state.get("nav_modulo") not in MODULOS_NAV:
+    ruta_actual=st.query_params.get("seccion","inicio")
+    posicion=RUTAS_MODULO.index(ruta_actual) if ruta_actual in RUTAS_MODULO else 0
+    st.session_state["nav_modulo"]=MODULOS_NAV[posicion]
 if "modo_lectura_aplus" not in st.session_state:
     st.session_state["modo_lectura_aplus"] = False
 if "saltar_a_juego" not in st.session_state:
@@ -4908,7 +4916,6 @@ NAV5=[
     ("Favoritos","Favorites","star","Watchlist","Watchlist"),
     ("Alertas","Alerts","notifications","Notificaciones|Configurar alertas","Notifications|Configure alerts")
 ]
-MODULOS_NAV.extend(["INFORMES","FAVORITOS","ALERTAS"])
 def titulo5(i):
     return tr(*NAV5[i][:2])
 
@@ -4917,6 +4924,11 @@ def nombres5(i):
 
 def ir5(i,j=0):
     st.session_state["nav_modulo"]=MODULOS_NAV[i]
+    if i==0:
+        if "seccion" in st.query_params:
+            del st.query_params["seccion"]
+    elif st.query_params.get("seccion")!=RUTAS_MODULO[i]:
+        st.query_params["seccion"]=RUTAS_MODULO[i]
     st.session_state["destino5"]=(i,j)
     st.session_state["salto5"]=st.session_state.get("salto5",0)+1
 
@@ -4924,7 +4936,10 @@ def tabs5(i):
     nombres=nombres5(i)
     destino=st.session_state.get("destino5",(i,0))
     j=destino[1] if destino[0]==i else 0
-    return st.tabs(nombres,default=nombres[j],key=f'tabs5_{i}_{st.session_state.get("salto5",0)}_{st.session_state.get("locale","ES")}',on_change="rerun")
+    # My Studio ya construye los seis paneles. Cambiar de pestaña es local.
+    # El resto conserva sus eventos, incluido Descubrimiento bajo demanda.
+    cambio="ignore" if i==5 else "rerun"
+    return st.tabs(nombres,default=nombres[j],key=f'tabs5_{i}_{st.session_state.get("salto5",0)}_{st.session_state.get("locale","ES")}',on_change=cambio)
 
 def enlace5(donde,i,j,key,texto=None,principal=False):
     donde.button(texto or nombres5(i)[j],key=key,on_click=ir5,args=(i,j),icon=f":material/{NAV5[i][2]}:",type="primary" if principal else "secondary",width="stretch")
@@ -5347,7 +5362,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 5.1</div>
+            <div class="crt-insert-coin">VERSION 5.2</div>
         </div>
 
     </div>
