@@ -1,4 +1,4 @@
-# INDIEPULSE V5.5. streamlit run app.py | python app.py --sync
+# INDIEPULSE V5.6. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -458,7 +458,7 @@ def setting(k,default=""):
 def base4():
     return dict(uid=str(uuid.uuid4()),cash=0,burn=0,inflow=0,months=12,capital=0,
                 team="",usp="",audience="",ask="",pitch="",trailer="",site="",email="",
-                tasks={},contacts=[],campaigns=[],posts=[],rules=[],logs=[],publishers=[],videos=[],
+                tasks={},decisions=[],contacts=[],campaigns=[],posts=[],rules=[],logs=[],publishers=[],videos=[],
                 seen=[],checks=[],w_sales=0,w_base=0,custom=[],panels=["Estado","Misiones","Avisos","Mercado"])
 
 
@@ -488,6 +488,17 @@ def validate4(p):
     for k in ("contacts","campaigns","posts","rules","logs","publishers","videos"):
         if not all(isinstance(row,dict) for row in v[k]):
             raise ValueError(k)
+    ids56=set()
+    for r in v["decisions"]:
+        if not isinstance(r,dict) or not all(isinstance(r.get(k),str) for k in ("id","kind","source","at","before","after","note")):
+            raise ValueError("decisions")
+        uuid.UUID(r["id"])
+        datetime.fromisoformat(r["at"])
+        if r["id"] in ids56 or r["kind"] not in ("precio","presupuesto","fecha","campaña","retirada","manual") or len(r["note"])>1000:
+            raise ValueError("decision")
+        ids56.add(r["id"])
+        if not all(type(r.get(k))==int and 0<=r[k]<=10**10 for k in ("wl","sales")) or type(r.get("income")) not in (int,float) or not 0<=r["income"]<=10**10:
+            raise ValueError("metrics")
     if v["months"]>120:
         raise ValueError("months")
     for r in v["rules"]:
@@ -3010,7 +3021,7 @@ def buscar_similares():
             st.session_state["comp_sel_catalogo"]=[nombres[i] for i in ids]
             st.session_state["comp_juego_extra"]=""
         if b.button("★ "+tr("Guardar en el proyecto","Save to project")):
-            proyecto.update(etiquetas=tags,precio=precio)
+            aplicar56(proyecto,"Benchmark",etiquetas=tags,precio=precio)
             for i in ids:
                 guardar_rival(i,nombres[i])
 
@@ -3162,7 +3173,7 @@ def financiero(precio,mix,regional,iva,concepto,tags):
         st.caption("10.000 sorteos triangulares de ventas anuales con los tres valores indicados y costes fijos. Recuperación desde el lanzamiento con ventas uniformes. Es una simulación condicionada a tus supuestos.")
         st.plotly_chart(estilar_grafico(px.histogram(x=beneficios,nbins=45,labels={"x":"Beneficio €"},color_discrete_sequence=["#05D9E8"],height=260).add_vline(x=0,line_color="#FF2A6D")),width="stretch")
         if st.button(tr("Guardar simulación y actualizar presupuesto","Save simulation and update budget")):
-            proyecto.update(presupuesto=inversion,equipo=personas,precio=precio,concepto=concepto,etiquetas=list(tags))
+            aplicar56(proyecto,"Benchmark · ROI",presupuesto=inversion,equipo=personas,precio=precio,concepto=concepto,etiquetas=list(tags))
             proyecto["planes"].append(serializar(dict(fecha=date.today(),coste=inversion,neto=copia,pvp=precio,
                 probabilidad=prob,ventas=ventas,mezcla=mix,regional=regional,iva=iva,publisher=pub,devoluciones=ref,
                 meses=meses,personas=personas,personal=coste,marketing=marketing,software=software,mantenimiento=mantenimiento,
@@ -3263,7 +3274,7 @@ def recomendar(cal,generos,eventos,hoy):
             st.dataframe(top,hide_index=True,width="stretch")
             fecha=st.selectbox("Lunes para la hoja de ruta",top.Lunes.tolist())
             if st.button(tr("Guardar fecha en My Studio","Save date in My Studio")):
-                proyecto["fecha"]=str(fecha)
+                aplicar56(proyecto,"Calendario",fecha=str(fecha))
                 st.success("Hoja de ruta actualizada.")
             st.session_state["top_fechas"]=top.to_dict("records")
 
@@ -3427,9 +3438,116 @@ def dossier(p):
     <h2>Simulaciones e informes</h2><pre>{esc(chr(10).join(p['planes']+p['informes']))}</pre>"""
 
 
+def registro56(p,tipo,origen,antes,despues,motivo=""):
+    v=p["v4"]
+    if st.session_state.get("roles4",{}).get(v["uid"])=="read":
+        return
+    v["decisions"].append(dict(id=str(uuid.uuid4()),at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        kind=tipo,source=origen,before=antes,after=despues,note=motivo,
+        wl=p["wishlists"],sales=p["ventas"],income=p["ingresos"]))
+
+
+def aplicar56(p,origen,**cambios):
+    previos={k:p[k] for k in ("precio","presupuesto","fecha") if k in cambios and p[k]!=cambios[k]}
+    provisional=not p["confirmado"]
+    p.update(cambios)
+    for k,x in previos.items():
+        registro56(p,k,origen,str(x) if not provisional else "—",str(p[k]))
+
+
+def campana56(p,c,deshacer=False):
+    detalle=f"{c['name']} · {c['date']} · {c['channel']} · {c['cost']} € · {c['wl']} WL · {c['income']} €"
+    registro56(p,"retirada" if deshacer else "campaña","Marketing",detalle if deshacer else "—","—" if deshacer else detalle)
+
+
+def historial56(p):
+    v=p["v4"]
+    uid=v["uid"]
+    solo=st.session_state.get("roles4",{}).get(uid)=="read"
+    etiquetas={"precio":"PVP","presupuesto":tr("Presupuesto","Budget"),"fecha":tr("Estreno","Release"),
+               "campaña":tr("Campaña registrada","Campaign logged"),"retirada":tr("Campaña retirada","Campaign removed"),
+               "manual":tr("Decisión manual","Manual decision")}
+    st.markdown("#### "+tr("Historial de decisiones","Decision history"))
+    st.caption(tr("Se registran los cambios guardados de PVP, presupuesto y fecha, además de las altas y retiradas de campañas. El historial empieza con esta versión.",
+                  "Tracks saved price, budget and date changes, plus campaigns logged or removed. Tracking starts with this version."))
+    with st.expander(tr("Añadir decisión manual","Add a decision")):
+        with st.form("manual56_"+uid,clear_on_submit=True):
+            que=st.text_input(tr("Qué has decidido","Decision"),max_chars=200)
+            nota=st.text_area(tr("Motivo y resultado esperado","Reason and expected outcome"),max_chars=1000)
+            if st.form_submit_button(tr("Registrar decisión","Log decision"),disabled=solo):
+                if que.strip():
+                    registro56(p,"manual","My Studio","—",que.strip(),nota.strip())
+                    recargar4()
+                else:
+                    st.warning(tr("Escribe la decisión.","Enter a decision."))
+    if not v["decisions"]:
+        st.info(tr("Aún no hay decisiones guardadas en este proyecto.","No decisions recorded for this project yet."))
+        return
+    eventos=list(reversed(v["decisions"]))
+    # Una nueva entrada debe quedar seleccionada antes de editar el motivo.
+    ultima="ultima56_"+uid
+    if st.session_state.get(ultima)!=eventos[0]["id"]:
+        st.session_state[ultima]=eventos[0]["id"]
+        st.session_state["tipo56_"+uid]=""
+        st.session_state["buscar56_"+uid]=""
+        st.session_state["evento56_"+uid]=eventos[0]["id"]
+    a,b=st.columns([1,2])
+    tipo=a.selectbox(tr("Tipo","Type"),[""]+list(etiquetas),format_func={"":tr("Todos","All"),**etiquetas}.__getitem__,key="tipo56_"+uid)
+    q=normal_texto5(b.text_input(tr("Buscar en el historial","Search history"),key="buscar56_"+uid)).strip()
+    def valor(r,campo):
+        texto=r[campo]
+        return texto+" €" if r["kind"] in ("precio","presupuesto") and texto!="—" else texto
+    def resumen(r):
+        return f"{r['at'][:10]} · {etiquetas[r['kind']]} · {valor(r,'before')} → {valor(r,'after')}"
+    eventos=[r for r in eventos if (not tipo or tipo==r["kind"]) and q in normal_texto5(resumen(r)+" "+r["note"]+" "+r["source"])]
+    if not eventos:
+        st.caption(tr("No hay coincidencias. Cambia el filtro.","No matches. Change the filter."))
+        return
+    mapa={r["id"]:r for r in eventos}
+    titulos={k:f"{len(eventos)-i} · {resumen(r)[:125]}" for i,(k,r) in enumerate(mapa.items())}
+    if st.session_state.get("evento56_"+uid) not in mapa:
+        st.session_state["evento56_"+uid]=eventos[0]["id"]
+    seleccionado=st.selectbox(tr("Decisión","Decision to review"),list(mapa),format_func=titulos.__getitem__,key="evento56_"+uid)
+    r=mapa[seleccionado]
+    st.text(resumen(r))
+    st.caption(r["source"]+" · "+r["at"][:19].replace("T"," ")+" UTC")
+    if r["kind"] in ("campaña","retirada"):
+        st.caption(tr("Campaña · Inicio · Canal · Inversión · Wishlists atribuidas · Neto atribuido",
+                      "Campaign · Start · Channel · Spend · Attributed wishlists · Attributed net"))
+    elif r["kind"]!="manual" and r["before"]=="—":
+        st.caption(tr("El dato anterior era provisional.","The previous value was provisional."))
+    if r["note"]:
+        st.text(r["note"])
+    with st.expander(tr("Editar motivo y resultado esperado","Edit reason and expected outcome")):
+        with st.form("motivo56_"+uid+r["id"]):
+            texto=st.text_area(tr("Nota de la decisión","Decision note"),value=r["note"],max_chars=1000,key="nota56_"+uid+r["id"])
+            if st.form_submit_button(tr("Guardar nota","Save note"),disabled=solo):
+                r["note"]=texto.strip()
+                recargar4()
+    st.markdown("#### "+tr("Desde que se registró","Since the decision was logged"))
+    nombres=[ "Wishlists",tr("Copias","Copies"),tr("Neto (€)","Net (€)")]
+    base=[r["wl"],r["sales"],r["income"]]
+    ahora=[p["wishlists"],p["ventas"],p["ingresos"]]
+    st.dataframe(pd.DataFrame({tr("Indicador","Metric"):nombres,tr("Al registrar","At entry"):base,
+        tr("Actual","Current"):ahora,tr("Cambio","Change"):[round(x-y,2) for x,y in zip(ahora,base)]}),hide_index=True,width="stretch")
+    st.caption(tr("Totales declarados en la ficha. Un cero puede indicar que no se han actualizado. Las diferencias no demuestran causalidad.",
+                  "Project totals entered manually. A zero may mean missing updates. Changes do not establish causality."))
+    def seguro(x):
+        return "'"+x if isinstance(x,str) and x.lstrip().startswith(("=","+","-","@")) else x
+    columnas=tr(["Fecha UTC","Tipo","Origen","Antes","Después","Motivo","Wishlists iniciales","Copias iniciales","Neto inicial €","Cambio WL","Cambio copias","Cambio neto €"],
+                ["UTC time","Type","Source","Before","After","Reason","Initial wishlists","Initial copies","Initial net €","WL change","Copies change","Net change €"])
+    datos=[[seguro(x) for x in [e["at"],etiquetas[e["kind"]],e["source"],e["before"],e["after"],e["note"],e["wl"],e["sales"],e["income"],
+            p["wishlists"]-e["wl"],p["ventas"]-e["sales"],round(p["ingresos"]-e["income"],2)]] for e in eventos]
+    a,b=st.columns(2)
+    a.download_button(tr("Descargar selección CSV","Download filtered CSV"),pd.DataFrame(datos,columns=columnas).to_csv(index=False,sep=";").encode("utf-8-sig"),"decisiones.csv","text/csv",width="stretch")
+    enlace5(b,5,0,"ficha56",tr("Actualizar resultados","Update results"))
+
+
 def studio():
     p=proyecto
-    ficha,tesoro,sim,wishes,pr,checklist,files=tabs5(5)
+    ficha,tesoro,sim,wishes,pr,checklist,decisiones,files=tabs5(5)
+    with decisiones:
+        historial56(p)
     with checklist:
         ruta()
     with sim:
@@ -3467,7 +3585,7 @@ def studio():
             cambios["concepto"]=st.text_area(tr("Concepto","Concept"),p["concepto"],max_chars=4000)
             if st.form_submit_button(tr("Guardar cambios","Save changes")) and cambios["nombre"].strip():
                 cambios["etiquetas"]=normal41([x[:250] for x in cambios["etiquetas"]])
-                p.update(cambios,confirmado=True)
+                aplicar56(p,"My Studio",**cambios,confirmado=True)
                 p["serie"][str(date.today())]=p["wishlists"]
                 recargar4()
         st.progress(min(1.,p["wishlists"]/p["objetivo"]),text=f"Wishlists · {p['wishlists']:,} / {p['objetivo']:,}")
@@ -4568,6 +4686,7 @@ def marketing4(p):
             retorno=c.number_input(tr("Ingresos netos atribuidos €","Attributed net revenue €"),0)
             if st.form_submit_button(tr("Registrar campaña","Log campaign")) and nombre.strip():
                 v["campaigns"].append(dict(name=nombre,date=str(fecha),channel=canal,cost=gasto,wl=altas,income=retorno))
+                campana56(p,v["campaigns"][-1])
         if v["campaigns"]:
             df=pd.DataFrame(v["campaigns"])
             df["Coste / wishlist €"]=df.cost/df.wl.replace(0,np.nan)
@@ -4576,7 +4695,7 @@ def marketing4(p):
             st.caption("Las conversiones atribuidas se introducen manualmente. Las coincidencias de fechas no prueban causalidad.")
             st.download_button(tr("CSV de campañas","Campaign CSV"),df.to_csv(index=False),"marketing.csv")
             if st.button(tr("Deshacer última campaña","Undo last campaign")):
-                v["campaigns"].pop()
+                campana56(p,v["campaigns"].pop(),True)
                 recargar4()
         else:
             st.info("Registra gasto y resultados para comparar campañas y coste por wishlist.")
@@ -5193,7 +5312,7 @@ def acciones4(p,consulta=""):
                     st.dataframe(tabla,hide_index=True)
                     dia=st.selectbox("Nueva fecha",tabla.Lunes.tolist())
                     if st.button("Confirmar cambio de fecha"):
-                        p["fecha"]=str(dia)
+                        aplicar56(p,"AI Copilot",fecha=str(dia))
                         recargar4()
                 else:
                     sin_hist()
@@ -5209,7 +5328,7 @@ NAV5=[
     ("Nichos","Niches","diamond","Explorador|Mapa de calor|Océanos azules|Tendencias|Ideas|Etiquetas","Explore|Heatmap|Blue oceans|Trends|Ideas|Tags"),
     ("Calendario","Calendar","calendar_month","Lanzamientos|Mejores semanas|Simular retraso|Agenda|Eventos y etiquetas","Releases|Best weeks|Delay|Agenda|Events and tags"),
     ("Radar vivo","Live radar","monitor_heart","Jugadores|YouTube|Mayores subidas|Históricos|Creadores","Players|YouTube|Movers|History|Creators"),
-    ("My Studio","My Studio","work","Mi proyecto|Presupuesto|Simulador de ventas|Wishlists|Campaña y rivales|Checklist|Archivos","Project|Budget|Sales simulator|Wishlists|Campaign and rivals|Checklist|Files"),
+    ("My Studio","My Studio","work","Mi proyecto|Presupuesto|Simulador de ventas|Wishlists|Campaña y rivales|Checklist|Decisiones|Archivos","Project|Budget|Sales simulator|Wishlists|Campaign and rivals|Checklist|Decisions|Files"),
     ("AI Copilot","AI Copilot","smart_toy","Consulta|Memoria|Historial|Competidores|Riesgos|Acciones","Ask|Memory|History|Competitors|Risks|Actions"),
     ("Marketing","Marketing","campaign","Campañas|PR y claves|Publicaciones|Press kit|Ficha pública","Campaigns|PR and keys|Posts|Press kit|Studio profile"),
     ("Publishers","Publishers","emoji_events","Buscar publishers|Presentación|Ficha pública","Find publishers|Pitch deck|Studio profile"),
@@ -5252,7 +5371,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(0,0):"diagnostico viabilidad riesgos estudio viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves",(8,1):"pptx pitch pdf powerpoint",(9,0):"guardar respuestas dossier", (11,1):"reglas avisos"}
+    sinonimos={(0,0):"diagnostico viabilidad riesgos estudio viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves",(8,1):"pptx pitch pdf powerpoint",(9,0):"guardar respuestas dossier", (11,1):"reglas avisos"}
     opciones=[(i,j) for i in range(len(NAV5)) for j,t in enumerate(nombres5(i)) if q in normal_texto5(t+" "+titulo5(i)+" "+sinonimos.get((i,j),""))] if q else [(5,0),(1,0),(1,4),(2,2),(3,1),(6,0),(9,0)]
     juegos=[i for i,n in nombres.items() if q and (q in normal_texto5(n) or q==str(i))][:5]
     informes=[x for x in proyecto["informes"] if q and q in normal_texto5(x)]
@@ -5663,7 +5782,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 5.5</div>
+            <div class="crt-insert-coin">VERSION 5.6</div>
         </div>
 
     </div>
@@ -6224,7 +6343,7 @@ elif seccion == "1P // BENCHMARK":
             if valido and precio_objetivo>0:
                 panel_pvp53(proyecto,precio_objetivo,mix,regional,iva_medio_pct,meta_presupuesto,semana,anual,unidades_previstas)
             if st.button("Guardar concepto, etiquetas y PVP en My Studio"):
-                proyecto.update(concepto=notas_proyecto,etiquetas=list(tags_proyecto),precio=precio_objetivo)
+                aplicar56(proyecto,"Benchmark · PVP",concepto=notas_proyecto,etiquetas=list(tags_proyecto),precio=precio_objetivo)
                 st.success("Datos disponibles en AI Copilot. El objetivo de recuperación no cambia el presupuesto guardado.")
             financiero(precio_objetivo,mix,regional,iva_medio_pct,notas_proyecto,tags_proyecto)
             banda_sim = (f"El 50 % central de los precios de pago va de {pagos_nicho.quantile(.25):.2f} a {pagos_nicho.quantile(.75):.2f} €."
