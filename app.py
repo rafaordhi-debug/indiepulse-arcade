@@ -1,4 +1,4 @@
-# INDIEPULSE V6.1. streamlit run app.py | python app.py --sync
+# INDIEPULSE V6.2. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -3514,6 +3514,158 @@ def abrir57(i,j):
     ir5(1,j)
 
 
+def serie62(df,aid,hoy):
+    """Una observación por día de origen UTC, sin rellenar huecos."""
+    campos={"app_id","dia","origen","precio","descuento","resenas"}
+    if df.empty or not campos.issubset(df.columns):
+        return []
+    d=df.loc[df.app_id==aid].copy()
+    for c in ("origen","dia"):
+        d[c]=pd.to_datetime(d[c],utc=True,errors="coerce")
+    fin=pd.Timestamp(hoy,tz="UTC")
+    d=d[d.origen.dt.normalize().between(fin-pd.Timedelta(days=13),fin)&
+        (d.dia.dt.normalize()<=fin)&(d.origen.dt.normalize()<=d.dia.dt.normalize())].copy()
+    d["fecha"]=d.origen.dt.date
+    d=d.sort_values(["origen","dia"]).drop_duplicates("fecha",keep="last")
+    filas=[]
+    for r in d.itertuples():
+        def numero(x,tope=float("inf")):
+            try:
+                n=float(x)
+                return n if math.isfinite(n) and 0<=n<=tope else None
+            except (TypeError,ValueError):
+                return None
+        precio=numero(r.precio)
+        filas.append((r.fecha,round(precio,2) if precio is not None else None,numero(r.descuento,100),numero(r.resenas)))
+    return filas
+
+
+def cambios62(serie):
+    cambios=[]
+    for (antes,p0,d0,_),(fecha,p,d,_) in zip(serie,serie[1:]):
+        texto=[]
+        if d is not None and d0 is not None and d!=d0:
+            tipo=(tr("Comienza la oferta","Sale starts") if d0==0 else tr("Termina la oferta","Sale ends")
+                  if d==0 else tr("Aumenta el descuento","Discount rises") if d>d0 else tr("Disminuye el descuento","Discount falls"))
+            texto.append(f"{tipo} · {d0:g}% → {d:g}%")
+        if p is not None and p0 is not None and p!=p0:
+            texto.append(f"{p0:.2f} € → {p:.2f} €")
+        if texto:
+            cambios.append(f"{antes} → {fecha} · "+" · ".join(texto))
+    return cambios
+
+
+def amenaza62(p,tags,r):
+    # La prioridad se refiere a revisar señales, no a una probabilidad de perder ventas.
+    afinidad,pct=afinidad41(p["etiquetas"],tags)
+    directa=afinidad=="Directa"
+    senales=set(senales57(r))
+    par=any(pd.notna(r.get(k+"Delta")) for k in ("precio","descuento","steam","tw","positivas"))
+    precio=r.get("precio")
+    brecha=None
+    if p["confirmado"] and p["precio"]>0 and pd.notna(precio) and precio>0:
+        brecha=round(precio-p["precio"],2)
+    nivel=0
+    if not p["confirmado"] or not set(p["etiquetas"])-BASIC41:
+        motivo=tr("Confirma el proyecto y añade etiquetas específicas para evaluar afinidad.",
+                  "Confirm the project and add specific tags to assess overlap.")
+        ruta=(5,0)
+    elif not set(tags)-BASIC41:
+        motivo=tr("Faltan etiquetas específicas del rival. Revisa su ficha.","Missing specific rival tags. Check its listing.")
+        ruta=(1,0)
+    elif not par:
+        motivo=tr("Sin muestras comparables. Comprueba el histórico antes de tomar decisiones.",
+                  "No comparable samples. Check history before making decisions.")
+        ruta=(4,3)
+    elif directa and "steam" in senales and ("tw" in senales or "oferta" in senales):
+        nivel=3
+        motivo=tr("Coinciden afinidad directa, crecimiento en Steam y otra señal. Contrasta la campaña antes de mover tu fecha.",
+                  "Direct overlap, Steam growth and another signal coincide. Check the campaign before moving launch.")
+        ruta=(3,1)
+    elif directa and "oferta" in senales:
+        nivel=2
+        motivo=tr("Ha bajado el precio o aumentado la rebaja. Simula el margen antes de igualar su oferta.",
+                  "Price fell or the discount rose. Model your margin before matching the offer.")
+        ruta=(1,4)
+    elif directa and senales.intersection({"steam","tw"}):
+        nivel=2
+        motivo=tr("Revisa si el repunte se mantiene y qué canales concentran la audiencia.",
+                  "Check whether growth persists and which channels concentrate attention.")
+        ruta=(4,3)
+    elif "criticas" in senales:
+        nivel=1
+        motivo=tr("Lee las reseñas recientes para buscar problemas que también puedan afectar a tu juego.",
+                  "Check recent reviews for problems that may also affect your game.")
+        ruta=(1,1)
+    else:
+        nivel=1
+        motivo=tr("Seguimiento ordinario con los datos disponibles. Revisa el próximo cambio antes de ajustar tu estrategia.",
+                  "Routine monitoring with available data. Review the next change before adjusting strategy.")
+        ruta=(4,3)
+    return dict(nivel=nivel,prioridad=tr(["Sin evaluar","Seguimiento","Revisar","Alta"],["Unrated","Monitor","Review","High"])[nivel],
+                afinidad=pct if p["confirmado"] and set(p["etiquetas"])-BASIC41 and set(tags)-BASIC41 else None,
+                brecha=brecha,motivo=motivo,ruta=ruta)
+
+
+def detalle62(p,aid,nombre,r,info,serie,dias,hoy):
+    uid=p["v4"]["uid"]
+    key=f"riv62_{uid}_{aid}_{dias}"
+    cambios=cambios62(serie)
+    titulo=tr("Prioridad · ","Priority · ")+info["prioridad"]
+    evidencia=[]
+    if info["afinidad"] is not None:
+        evidencia.append(tr("Etiquetas específicas compartidas","Specific tag overlap")+f" · {info['afinidad']}%")
+    if info["brecha"] is not None:
+        evidencia.append(tr("Precio rival menos tu PVP","Rival price minus your price")+f" · {info['brecha']:+.2f} €")
+    st.markdown("**"+titulo+"**")
+    if evidencia:
+        st.caption("   /   ".join(evidencia))
+    st.text(info["motivo"])
+    i,j=info["ruta"]
+    if i==1 and j in (0,1):
+        st.button(nombres5(i)[j],key=key+"go",on_click=abrir57,args=(aid,j))
+    else:
+        enlace5(st,i,j,key+"go")
+    with st.expander(tr("Historial comercial y seguimiento","Store history and tracking")+f" · {len(cambios)}"):
+        st.caption(tr("Últimos 14 días UTC. Las fechas delimitan observaciones. Puede haber cambios sin detectar entre ellas.",
+                      "Last 14 UTC days. Dates mark observations. Changes between samples can be missed."))
+        if serie:
+            st.caption(tr("Días observados","Days observed")+f" · {len(serie)}/14")
+            if (hoy-serie[-1][0]).days>2:
+                st.warning(tr("Último dato comercial antiguo. Se excluye de las señales actuales.",
+                              "Stale store data. Excluded from current signals."))
+            for texto in reversed(cambios):
+                st.text(texto)
+            if not cambios:
+                st.caption(tr("Sin cambios de precio o descuento observables.","No observable price or discount changes."))
+            st.dataframe(pd.DataFrame(serie,columns=tr(["Fecha","Precio €","Descuento %","Reseñas"],
+                            ["Date","Price €","Discount %","Reviews"])).iloc[::-1],hide_index=True,width="stretch")
+        else:
+            st.caption(tr("Sin muestras comerciales utilizables.","No usable store samples."))
+        lectura=st.session_state.get("roles4",{}).get(uid)=="read"
+        fuente="DEMO" if DEMO else "BigQuery"
+        marca=f"[{fuente} · Steam {aid}]"
+        prefijo=marca+" · "
+        previos=[x for x in p["informes"] if x.startswith(prefijo)]
+        if previos:
+            st.caption(tr("Última revisión guardada","Last saved review"))
+            st.text(previos[-1].split("\n\n")[0][:1000])
+        nota=st.text_area(tr("Qué vas a comprobar","What to check next"),key=key+"nota",max_chars=500,disabled=lectura)
+        lineas=[prefijo+f"{nombre} · {hoy} · {dias} d",titulo,*evidencia,info["motivo"],nota.strip(),"",
+                p["nombre"]+" · "+p["fecha"]]
+        for k,t in (("steam","Steam"),("tw","Twitch"),("precio","EUR"),("descuento","%"),("resenas",tr("Reseñas","Reviews")),("positivas",tr("Positivas %","Positive %"))):
+            if pd.notna(r.get(k+"Delta")):
+                ini,fin=("inicio","fin") if k in ("steam","tw") else ("basePrecio","finPrecio")
+                lineas.append(f"{t} · {r.get(ini)} → {r.get(fin)} · {r[k+'0']:.2f} → {r[k]:.2f}")
+        informe="\n".join(lineas+["",tr("Cambios en 14 días","Changes over 14 days"),*cambios])
+        a,b=st.columns(2)
+        if a.button(tr("Guardar en Informes","Save to Reports"),key=key+"save",disabled=lectura or informe in p["informes"]):
+            if not lectura and informe not in p["informes"]:
+                p["informes"].append(informe)
+                st.success(tr("Revisión añadida al proyecto.","Review added to project."))
+        b.download_button(tr("Descargar revisión","Download review"),informe.encode("utf-8"),f"rival-{aid}-{hoy}.txt","text/plain",key=key+"txt")
+
+
 def competidores57(p,hist):
     uid=p["v4"]["uid"]
     ahora=pd.Timestamp.now(tz="UTC")
@@ -3544,16 +3696,24 @@ def competidores57(p,hist):
     st.caption(tr("Primero los repuntes de Steam o Twitch, ordenados por subida de jugadores. Las sugerencias comparten etiquetas con tu proyecto.",
                   "Steam or Twitch spikes first, sorted by player gains. Suggestions share project tags."))
     try:
-        fichas=tienda57(precios57(tuple(sorted(ids)),ahora.date(),DEMO),dias,ahora.date())
+        comercial=precios57(tuple(sorted(ids)),ahora.date(),DEMO)
+        fichas=tienda57(comercial,dias,ahora.date())
     except Exception as exc:
         st.warning(tr("Histórico comercial no disponible. Revisa la sincronización y permisos de BigQuery.","Store history unavailable. Check BigQuery sync and permissions.")+" ("+type(exc).__name__+")")
         fichas={}
+        comercial=pd.DataFrame()
     datos={i:{**pulso.get(i,{}),**fichas.get(i,{})} for i in ids}
     tipos={"steam":tr("Steam al alza","Steam growth"),"tw":tr("Pico Twitch","Twitch spike"),
            "oferta":tr("Baja precio o sube descuento","Lower price or higher discount"),
            "precio":tr("Sube precio o baja descuento","Higher price or lower discount"),
            "criticas":tr("Cae valoración","Rating drop")}
     alertas={i:senales57(r) for i,r in datos.items()}
+    prioridades={i:amenaza62(p,tags_por_id.get(i,[]),r) for i,r in datos.items()}
+    series={i:serie62(comercial,i,ahora.date()) for i in ids}
+    ordenados=sorted(ids,key=lambda i:-prioridades[i]["nivel"])
+    urgentes=[i for i in ordenados if prioridades[i]["nivel"]>=2]
+    if urgentes:
+        st.text(tr("Revisar primero en este grupo · ","Review first in this group · ")+" / ".join(juegos[i][0] for i in urgentes[:3]))
     if modo=="similar":
         destacados=[i for i in ids if "steam" in alertas[i] or "tw" in alertas[i]]
         if destacados:
@@ -3565,7 +3725,9 @@ def competidores57(p,hist):
             st.text(tr("Emergentes en este grupo · ","Rising in this group · ")+" / ".join(nombres_auge))
     filas=[]
     for i,r in datos.items():
-        filas.append({tr("Juego","Game"):juegos[i][0],tr("Señales","Signals"):", ".join(tipos[t] for t in alertas[i]) or "—",
+        filas.append({tr("Juego","Game"):juegos[i][0],tr("Prioridad","Priority"):prioridades[i]["prioridad"],
+            tr("Afinidad %","Overlap %"):prioridades[i]["afinidad"],tr("Cambios 14 d","Changes 14d"):len(cambios62(series[i])) if len(series[i])>=2 else None,
+            tr("Señales","Signals"):", ".join(tipos[t] for t in alertas[i]) or "—",
             "Δ Steam":r.get("steamDelta"),"Steam %":r.get("steamPct"),"Δ Twitch":r.get("twDelta"),"Twitch %":r.get("twPct"),
             "Δ €":r.get("precioDelta"),tr("Δ Rebaja (pp)","Δ Discount (pp)"):r.get("descuentoDelta"),
             tr("Δ Positivas (pp)","Δ Positive (pp)"):r.get("positivasDelta"),tr("Etiquetas comunes","Shared tags"):juegos[i][1],
@@ -3581,9 +3743,10 @@ def competidores57(p,hist):
     titulos={i:f"{juegos[i][0]} · {i}" for i in ids}
     clave=f"ver57_{uid}_{modo}_{pagina}"
     if st.session_state.get(clave) not in titulos:
-        st.session_state[clave]=ids[0]
+        st.session_state[clave]=ordenados[0]
     activo=st.selectbox(tr("Examinar rival","Inspect competitor"),ids,format_func=titulos.__getitem__,key=clave)
     r=datos[activo]
+    detalle62(p,activo,juegos[activo][0],r,prioridades[activo],series[activo],dias,ahora.date())
     def texto(x):
         return "—" if pd.isna(x) else f"{x:,.2f}".rstrip("0").rstrip(".")
     def par(k):
@@ -3623,6 +3786,8 @@ def competidores57(p,hist):
         guardar_rival(activo,juegos[activo][0])
         recargar4()
     with st.expander(tr("Método y exportación","Method and export")):
+        st.caption(tr("Prioridad alta requiere afinidad directa (al menos dos tercios de etiquetas específicas), subida de Steam y pico de Twitch o señal de oferta. Revisar requiere afinidad directa y una de esas señales. La prioridad orienta el seguimiento y no predice pérdidas. Cambios 14 d cuenta intervalos con variaciones observadas.",
+                      "High priority requires direct overlap (at least two thirds of specific tags), Steam growth and either a Twitch spike or a sale signal. Review requires direct overlap plus any one of these signals. Priority does not predict losses. Changes 14d counts intervals with observed changes."))
         st.write(tr("Steam al alza requiere al menos +25 % y +20 jugadores. Pico Twitch requiere +100 % y +30 espectadores. Se destacan cambios de precio o descuento y caídas de al menos 1 punto de positivas con 100 reseñas o más en ambas tomas.",
                     "Steam growth requires +25% and +20 players. Twitch spikes require +100% and +30 viewers. Price and discount changes are flagged, as are rating drops of at least 1 point with 100+ reviews at both snapshots."))
         st.caption(tr("Pulso de las últimas 24 h frente a la franja más cercana al objetivo (±2 h para 24 h o ±12 h para 7 días). Catálogo por día de origen UTC, con última actualización de hasta dos días y base exacta. Cada página consulta hasta diez juegos.",
@@ -6276,7 +6441,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
+    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
     opciones=list(dict.fromkeys(buscar60(q,sinonimos)))
     if not q:
         st.caption(tr("Fija tus herramientas en Inicio → Personalizar inicio. Busca también por AppID.",
@@ -6744,7 +6909,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 6.1</div>
+            <div class="crt-insert-coin">VERSION 6.2</div>
         </div>
 
     </div>
