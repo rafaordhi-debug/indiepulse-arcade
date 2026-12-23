@@ -1,4 +1,4 @@
-# INDIEPULSE V5.8. streamlit run app.py | python app.py --sync
+# INDIEPULSE V5.9. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -5639,6 +5639,181 @@ def panel54(p,filas):
             enlace5(st,6,4,"diag54_riesgos",tr("Abrir riesgos en AI Copilot","Open AI Copilot risks"))
 
 
+def meta59(p,hoy):
+    dias=(date.fromisoformat(p["fecha"])-hoy).days
+    if dias<=0:
+        return 0,0
+    n=min(7,dias)
+    return n,(max(0,p["objetivo"]-p["wishlists"])*n+dias-1)//dias
+
+
+def tareas59(p,hoy):
+    estreno=date.fromisoformat(p["fecha"])
+    pendientes=[r for r in hoja55(p,hoy) if not r["ok"] and r["margen"]<=6
+                and (r["fecha"]>=hoy or hoy<estreno or r["fase"]==2)]
+    return sorted(pendientes,key=lambda r:(not r["clave"],abs(r["margen"]),r["fecha"]))[:3]
+
+
+def revision59(p,hoy):
+    candidatas=[]
+    for r in p["v4"]["decisions"]:
+        fecha=datetime.fromisoformat(r["at"]).date()
+        if (hoy-fecha).days>=7:
+            candidatas.append((fecha,r))
+    if not candidatas:
+        return tr("Sin decisiones con una semana de seguimiento.","No decisions with a week of follow-up yet.")
+    fecha,r=max(reversed(candidatas),key=lambda par:par[0])
+    detalle=(r["before"]+" → "+r["after"]) if r["before"] or r["after"] else r["note"]
+    tipo={"precio":"PVP","presupuesto":tr("Presupuesto","Budget"),"fecha":tr("Estreno","Release"),
+          "campaña":tr("Campaña","Campaign"),"retirada":tr("Retirada","Removal")}.get(r.get("kind"),tr("Decisión","Decision"))
+    return (f"{fecha} · {tipo} · {r['source'][:80]} · {detalle[:160]}\n"
+            f"Wishlists {p['wishlists']-r['wl']:+,} · "+tr("Copias","Copies")+f" {p['ventas']-r['sales']:+,} · "+
+            tr("Neto","Net")+f" {p['ingresos']-r['income']:+,.2f} €\n"+
+            tr("Cambios registrados desde la decisión. No demuestran causalidad.",
+               "Recorded changes since the decision do not establish causality."))
+
+
+def canales59(p):
+    estados=list(p["canales"].items())
+    for c in p["v4"]["contacts"]:
+        if str(c.get("type","")).casefold()=="twitch":
+            estados.append((str(c.get("name","")),c.get("state")))
+    pendientes,excluir=set(),set()
+    for nombre,estado in estados:
+        login=nombre.strip().lower().lstrip("@")
+        if re.fullmatch(r"[a-z0-9_]{1,30}",login):
+            (pendientes if estado=="Pendiente" else excluir).add(login)
+    return sorted(pendientes-excluir),excluir
+
+
+def audiencia59(df,juegos,excluir,hoy):
+    if df.empty or not {"dia","login","app_id","espectadores"}<=set(df.columns):
+        return []
+    h=df.loc[df.app_id.isin(juegos),["dia","login","app_id","espectadores"]].copy()
+    h["dia"]=pd.to_datetime(h.dia,errors="coerce",utc=True).dt.normalize()
+    fin=pd.Timestamp(hoy,tz="UTC")
+    h["login"]=h.login.fillna("").astype(str).str.strip().str.lower()
+    h["espectadores"]=pd.to_numeric(h.espectadores,errors="coerce")
+    h=h[h.dia.between(fin-pd.Timedelta(days=6),fin)&h.login.str.fullmatch("[a-z0-9_]{1,30}")&
+        ~h.login.isin(excluir)&h.espectadores.between(20,500)]
+    h=h.sort_values(["dia","espectadores","login"],ascending=[False,False,True]).drop_duplicates("login")
+    return [f"@{r.login} · {juegos[r.app_id][0]} · {int(r.espectadores)} "+tr("espectadores","viewers")+f" · {r.dia:%d/%m}"
+            for r in h.head(3).itertuples()]
+
+
+def actividad59(p,hoy):
+    errores=[]
+    try:
+        pulso=pulso57(cargar_historico_pulso(9),7,pd.Timestamp.now(tz="UTC"))
+    except Exception as exc:
+        errores.append("Steam / Twitch · "+type(exc).__name__)
+        pulso={}
+    juegos,manual,auto=candidatos57(p,df_cat,pulso)
+    rivales=[]
+    for i in manual+auto:
+        r=pulso.get(i,{})
+        datos=[]
+        for k,t in (("steam","Steam"),("tw","Twitch")):
+            delta=r.get(k+"Delta")
+            pct=r.get(k+"Pct")
+            if pd.notna(delta):
+                datos.append(f"{t} {delta:+.0f}"+(f" ({pct:+.0f}%)" if pd.notna(pct) else ""))
+        if datos:
+            origen=tr("guardado","saved") if str(i) in p["rivales"] else juegos[i][1]
+            rivales.append(" · ".join([juegos[i][0],origen,*datos]))
+        if len(rivales)==3:
+            break
+    creadores=[]
+    if juegos:
+        try:
+            creadores=audiencia59(serie_bq("historico_streamers"),juegos,canales59(p)[1],hoy)
+        except Exception as exc:
+            errores.append("Twitch · "+type(exc).__name__)
+    return rivales,creadores,errores
+
+
+def semana59(p,diagnostico,hoy):
+    uid=p["v4"]["uid"]
+    key="sem59_"+uid
+    titulo=tr("Plan semanal","Weekly plan")+f" · {hoy:%d/%m} – {hoy+timedelta(days=6):%d/%m}"
+    with st.expander("★ "+titulo,expanded=False):
+        if not p["confirmado"]:
+            st.caption(tr("Confirma la ficha para calcular el plan con tus cifras.",
+                          "Confirm your project to build a plan from your numbers."))
+            enlace5(st,5,0,key+"setup",tr("Completar mi proyecto","Set up project"))
+            return
+        cabecera=titulo+" · "+p["nombre"]
+        if DEMO:
+            cabecera+=" · DEMO"
+        st.text(cabecera)
+        pendientes,excluir=canales59(p)
+        firma=(uid,hoy,DEMO,st.session_state.get("locale"),p["nombre"],tuple(p["etiquetas"]),
+               tuple(p["rivales"].items()),tuple(sorted(excluir)))
+        cache=st.session_state.get("sem59_actividad",{})
+        def consultar():
+            st.session_state["sem59_actividad"]=dict(firma=firma,datos=actividad59(p,hoy),
+                                                    hora=datetime.now(timezone.utc).strftime("%H:%M UTC"))
+        bloques=[]
+        def bloque(nombre,lineas,i,j,accion):
+            bloques.append(nombre+"\n"+"\n".join(lineas))
+            a,b=st.columns([3,1],vertical_alignment="center")
+            a.markdown("**"+nombre+"**")
+            a.text("\n".join(lineas))
+            enlace5(b,i,j,key+str(len(bloques)),accion)
+        tareas=tareas59(p,hoy)
+        lineas=[f"{r['fecha']:%d/%m} · "+tr(r["t"],r["en"])+
+                (tr(" · atrasada"," · overdue") if r["margen"]<0 else "") for r in tareas]
+        bloque(tr("Prioridades","Priorities"),lineas or [tr("Sin hitos pendientes para esta semana.",
+            "No outstanding milestones this week.")],5,5,"Checklist")
+        n,meta=meta59(p,hoy)
+        if n:
+            objetivo=tr(f"Suma {meta:,} en {n} días para llegar a {p['wishlists']+meta:,} antes del {hoy+timedelta(days=n):%d/%m}.",
+                        f"Add {meta:,} in {n} days to reach {p['wishlists']+meta:,} before {hoy+timedelta(days=n):%d/%m}.")
+            bloque("Wishlists",[objetivo if meta else tr("Objetivo alcanzado.","Target reached.")],5,3,tr("Ver evolución","See growth"))
+        else:
+            bloque(tr("Seguimiento del estreno","Launch follow-up"),
+                   [tr("Actualiza las ventas y los ingresos netos.","Update sales and net revenue.")],5,0,tr("Resultados","Results"))
+        alerta=next((r for r in diagnostico if r[0]!="ok"),None)
+        if alerta:
+            tipo,tema,dato,paso,i,j=alerta
+            estado={"riesgo":tr("Riesgo","Risk"),"revisar":tr("Revisar","Review"),"pendiente":tr("Faltan datos","Missing data")}
+            bloque(estado[tipo]+" · "+tema,[dato,paso],i,j,paso)
+        else:
+            bloque(tr("Riesgo comercial","Commercial risk"),[tr("Sin alertas en los indicadores evaluados.",
+                   "No flags in the metrics checked.")],5,1,tr("Presupuesto","Budget"))
+        bloque(tr("Decisión para revisar","Decision to review"),[revision59(p,hoy)],5,6,tr("Decisiones","Decisions"))
+        if st.button(tr("Actualizar rivales y creadores · 7 días","Refresh rivals and creators · 7 days"),key=key+"refresh"):
+            consultar()
+            cache=st.session_state["sem59_actividad"]
+        activo=cache.get("firma")==firma
+        rivales,canales,errores=cache["datos"] if activo else ([],[],[])
+        fuente=(("DEMO" if DEMO else "BigQuery")+" · "+cache["hora"] if activo else tr("Listas del proyecto","Project lists"))
+        st.caption(fuente)
+        if errores:
+            st.caption(tr("Consulta incompleta · ","Incomplete lookup · ")+", ".join(errores))
+        if not rivales:
+            rivales=[tr("Sin variaciones comparables.","No comparable changes.") if activo else
+                     tr("Actualiza para comparar Steam y Twitch.","Refresh to compare Steam and Twitch.")]
+            rivales+=list(p["rivales"].values())[:3]
+        bloque(tr("Rivales a vigilar","Rivals to watch"),rivales,4,5,tr("Competidores","Competitors"))
+        if not canales:
+            canales=[tr("Sin muestras afines de 20 a 500 espectadores.","No matching samples with 20 to 500 viewers.")] if activo else []
+            canales+=[tr("Pendiente · @","Pending · @")+x for x in pendientes[:3]]
+        bloque(tr("Creadores para valorar","Creators to consider"),canales or [tr("Añade canales o actualiza la actividad.",
+               "Add channels or refresh activity.")],5,4,tr("Campaña y rivales","Campaign and rivals"))
+        informe="\n\n".join([cabecera,*bloques[:4],fuente,*errores,*bloques[4:]])[:50000]
+        a,b=st.columns(2)
+        lectura=st.session_state.get("roles4",{}).get(uid)=="read"
+        guardado=informe in p["informes"]
+        if not lectura and a.button(tr("Guardar en Informes","Save to Reports"),key=key+"save",disabled=guardado):
+            p["informes"].append(informe)
+            guardado=True
+        if guardado:
+            a.caption(tr("Guardado en Informes","Saved to Reports"))
+        b.download_button(tr("Descargar plan","Download plan"),informe.encode("utf-8"),f"plan-{hoy}.txt",
+                          "text/plain",key=key+"txt")
+
+
 def tablero4(p):
     v=p["v4"]
     hoy=date.today()
@@ -5660,6 +5835,7 @@ def tablero4(p):
         st.caption(resumen5+"   /   "+tr("Caja en meses","Runway in months")+f" · {round(a,1) if a is not None else '—'}   /   "+tr("Wishlists por semana","Weekly wishlists")+f" · {round(semanal*7) if semanal is not None else '—'}")
     if "Estado" in v["panels"] or not p["confirmado"]:
         panel54(p,diagnostico)
+    semana59(p,diagnostico,hoy)
     graf,x=st.columns([1.3,1]) if {"Estado","Misiones"}<=set(v["panels"]) else (st,st)
     if "Estado" in v["panels"]:
         with graf.container(border=True):
@@ -5830,7 +6006,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad riesgos estudio viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves",(8,1):"pptx pitch pdf powerpoint",(9,0):"guardar respuestas dossier", (11,1):"reglas avisos"}
+    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales emergentes descuentos cambios precio rival competencia competitors",(0,0):"plan semanal director estrategia semana weekly plan diagnostico viabilidad riesgos estudio viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves",(8,1):"pptx pitch pdf powerpoint",(9,0):"guardar respuestas dossier", (11,1):"reglas avisos"}
     opciones=[(i,j) for i in range(len(NAV5)) for j,t in enumerate(nombres5(i)) if q in normal_texto5(t+" "+titulo5(i)+" "+sinonimos.get((i,j),""))] if q else [(5,0),(1,0),(1,4),(2,2),(3,1),(6,0),(9,0)]
     juegos=[i for i,n in nombres.items() if q and (q in normal_texto5(n) or q==str(i))][:5]
     informes=[x for x in proyecto["informes"] if q and q in normal_texto5(x)]
@@ -6241,7 +6417,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 5.8</div>
+            <div class="crt-insert-coin">VERSION 5.9</div>
         </div>
 
     </div>
