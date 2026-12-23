@@ -1,4 +1,4 @@
-# INDIEPULSE V6.2. streamlit run app.py | python app.py --sync
+# INDIEPULSE V6.3. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -4289,7 +4289,9 @@ def diagnostico_6p(p, rivales, series, hoy):
             accion("Visibilidad","Alto" if observado<faltan/margen else "Bajo",
                    "Prueba otra versión de la página de Steam y mide la captación semanal." if observado<faltan/margen else
                    "Mantén la campaña y vuelve a comprobar el ritmo la próxima semana.","W1","W2")
-    if not any(a[0]=="Visibilidad" for a in acciones):
+    if margen<=0 and confirma:
+        accion("Visibilidad","Seguimiento","Revisa ventas y conversión desde el estreno. Si se ha aplazado, actualiza la fecha de lanzamiento.","W1","P2")
+    elif not any(a[0]=="Visibilidad" for a in acciones):
         accion("Visibilidad","Por medir" if faltan else "Meta alcanzada",
                "Registra el total semanal para comparar el ritmo real con el objetivo." if faltan else
                "Mide la conversión a compras por separado. Alcanzar la meta no garantiza ventas.","W1")
@@ -4332,14 +4334,14 @@ def diagnostico_6p(p, rivales, series, hoy):
         pagos=rivales.loc[rivales.precio_eur>0,"precio_eur"]
         if not pagos.empty and precio>0:
             bajo,med,alto=pagos.quantile([.25,.5,.75])
-            nivel=1 if len(pagos)>=5 and confirma and sum(fuentes[f"C{i}"]["confianza"]!="Baja" for i in range(1,len(rivales)+1))>=5 else 0
+            nivel=1 if len(pagos)>=5 and confirma and sum(pd.notna(r.precio_eur) and r.precio_eur>0 and fuentes[f"C{i}"]["confianza"]!="Baja" for i,r in enumerate(rivales.itertuples(),1))>=5 else 0
             dato("C0",f"{len(pagos)} rivales de pago · P25 {bajo:.2f} €, mediana {med:.2f} €, P75 {alto:.2f} € · tu precio frente a la mediana {(precio/med-1)*100:+.1f} %. Los precios observados pueden incluir rebajas.",
                  "Cálculo sobre C1–C"+str(len(rivales)),nivel)
             poca=len(pagos)<3
             accion("Precio","Muestra corta" if poca else ("Elevado" if precio>alto else "Revisar"),
                    "Añade más comparables antes de fijar precio." if poca else
                    ("Prueba si la demo justifica cobrar por encima del cuartil superior." if precio>alto else
-                    "Compara duración, contenido y descuentos de los referentes antes de cambiar el PVP."),"P2","C0","C1")
+                    "Compara duración, contenido y descuentos de los referentes antes de cambiar el PVP."),"P2","C0",next(f"C{i}" for i,r in enumerate(rivales.itertuples(),1) if pd.notna(r.precio_eur) and r.precio_eur>0))
         accion("Diferenciación","Revisar","Contrasta la mecánica central y la primera pantalla de la tienda con el referente seleccionado. Haz visible una diferencia comprobable en el tráiler.","P1","C1")
     else:
         accion("Competencia","Sin muestra","Añade etiquetas de mecánica o guarda referentes desde VS Mode para encontrar títulos comparables.","P1")
@@ -4357,10 +4359,134 @@ def diagnostico_6p(p, rivales, series, hoy):
     return fuentes, acciones
 
 
+def recuerdos63(p):
+    items=p["v4"].get("recuerdos63",[])
+    if not isinstance(items,list):
+        return []
+    return [x for x in items if isinstance(x,str) and 0<len(x)<=1200][-8:]
+
+
+def fijar63(p,texto):
+    texto=texto.strip()
+    lista=recuerdos63(p)
+    if (st.session_state.get("roles4",{}).get(p["v4"]["uid"])=="read" or
+            not texto or len(texto)>1200 or texto in lista or len(lista)>=8):
+        return False
+    p["v4"]["recuerdos63"]=lista+[texto]
+    return True
+
+
+def ampliar63(p,fuentes,acciones,hoy,opciones):
+    v=p["v4"]
+    def add(k,dato,origen,nivel=1):
+        fuentes[k]=dict(dato=dato,fuente=origen,confianza=NIVELES_6P[0 if DEMO or not p["confirmado"] else nivel])
+    if v["burn"]:
+        saldo=v["cash"]+(v["inflow"]-v["burn"])*v["months"]
+        add("T1",f"Caja {v['cash']} EUR, gasto mensual {v['burn']} EUR, ingresos mensuales {v['inflow']} EUR. Saldo a {v['months']} meses con flujo constante {saldo:+} EUR.","My Studio · Tesorería")
+        if p["confirmado"] and saldo<0:
+            acciones.insert(0,("Tesorería","Alto","Revisa el calendario de gastos y financiación antes de ampliar el alcance.",["P2","T1"]))
+    if v["audience"] or v["usp"]:
+        add("M1",v["audience"][:700]+" / "+v["usp"][:700],"Perfil público")
+    camp=sorted((r for r in v["campaigns"] if date.fromisoformat(r["date"])<=hoy),key=lambda r:r["date"])
+    if camp:
+        add("M2",serializar([{k:r.get(k) for k in ("name","date","channel","wl","income","cost")} for r in camp[-3:]])[:1500],"Campañas declaradas · posible solapamiento")
+    if p["confirmado"] and date.fromisoformat(p["fecha"])>hoy:
+        tareas=tareas59(p,hoy)
+        if tareas:
+            add("L1"," · ".join(f"{r['fecha']} {r['t']}"+(" (crítico)" if r["clave"] else "") for r in tareas),"Checklist · pendientes hasta los próximos siete días",2)
+            if any(r["clave"] and r["margen"]<=0 for r in tareas):
+                acciones.insert(0,("Lanzamiento","Alto","Resuelve primero el hito crítico vencido o que vence hoy. Verifica el resultado en el checklist.",["L1","P2"]))
+            else:
+                acciones.append(("Lanzamiento","Revisar","Asigna responsable y fecha a los hitos pendientes.",["L1"]))
+    if "Decisiones" in opciones:
+        decisiones=sorted((r for r in v["decisions"] if datetime.fromisoformat(r["at"]).date()<=hoy),key=lambda r:r["at"])
+        for j,r in enumerate(reversed(decisiones[-3:]),1):
+            add("E"+str(j),f"{r['at'][:10]} · {r['kind']} · {r['before'][:160]} → {r['after'][:160]} · {r['note'][:300]}. Al registrar la decisión había {r['wl']} wishlists, {r['sales']} ventas y {r['income']:.2f} € netos.","My Studio · Decisiones")
+        if decisiones:
+            acciones.append(("Decisiones","Revisar","Contrasta la última decisión con las métricas actuales. Una variación posterior no implica causalidad.",["E1","W1"]+(["P3"] if "P3" in fuentes else [])))
+    if "Revisiones" in opciones:
+        revisiones=[r for r in historial61(p) if r["demo"]==DEMO and r["dia"]<=str(hoy)]
+        if revisiones:
+            r=revisiones[-1]
+            compatible=r["estreno"]==p["fecha"] and r["meta"]==p["objetivo"]
+            nota="sin nota" if r["nota"] is None else str(r["nota"])+"/100"
+            add("R1",f"{r['dia']} · {nota} · {r['medidas']}/{r['areas']} áreas medidas · {r['criticos']} hitos críticos pendientes · {r['wl']}/{r['meta']} wishlists · estreno {r['estreno']}. "+
+                ("Misma meta y fecha." if compatible else "Escenario distinto. No comparar notas."),"My Studio · última revisión guardada",int(compatible and (hoy-date.fromisoformat(r["dia"])).days<=7))
+            acciones.append(("Preparación","Revisar","Actualiza la revisión en Inicio antes de decidir si mantienes la fecha.",["R1","P2"]))
+    if "Recuerdos" in opciones:
+        for i,x in enumerate(recuerdos63(p),1):
+            add(f"N{i}",x,"Memoria fijada por el usuario · verificar vigencia",0)
+    if DEMO or not p["confirmado"]:
+        for r in fuentes.values():
+            r["confianza"]="Baja"
+
+
+def motivo63(k,r):
+    if DEMO:
+        return "datos de demostración"
+    if k.startswith("N"):
+        return "recuerdo sin verificar"
+    if k.startswith("F"):
+        return "estimación sujeta a supuestos"
+    if k.startswith(("D","H")):
+        return "cobertura y antigüedad de las muestras"
+    if k.startswith("C"):
+        return "tamaño y actualidad de la muestra de rivales"
+    if k=="W2":
+        return "cantidad y vigencia de los registros"
+    if k=="R1":
+        return "fecha y compatibilidad de la revisión"
+    return "datos declarados del proyecto"
+
+
+def validar63(raw,contexto):
+    evidencia=contexto["evidencia"]
+    try:
+        extra=json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$","",raw,flags=re.I))
+    except (ValueError,TypeError,RecursionError):
+        return None
+    if not isinstance(extra,dict) or not isinstance(extra.get("conclusiones"),list):
+        return None
+    lineas=[]
+    usadas=[]
+    for item in extra["conclusiones"][:4]:
+        if not isinstance(item,dict) or not isinstance(item.get("texto"),str):
+            continue
+        refs=item.get("refs")
+        if not isinstance(refs,list) or not 1<=len(refs)<=5 or any(not isinstance(k,str) or k not in evidencia for k in refs):
+            continue
+        texto=item["texto"].strip()
+        if not texto or len(texto)>800 or re.search(r"\d|\[|\]",texto.replace(contexto["juego"],"")):
+            continue
+        refs=list(dict.fromkeys(refs))
+        lineas.append(justificar_6p(texto,refs,evidencia))
+        usadas.extend(refs)
+    if not lineas:
+        return None
+    return anexar_6p("\n\n".join(lineas),usadas,evidencia)
+
+
+def respuesta63(pregunta,contexto,acciones,usar_ia):
+    fuentes=contexto["evidencia"]
+    respuesta=None
+    if usar_ia:
+        try:
+            respuesta=respuesta_6p(pregunta,contexto)
+        except (RuntimeError,TimeoutError,ConnectionError,ValueError,TypeError):
+            respuesta=None
+    cabecera=contexto["juego"]+" · "+contexto["fecha"]+(" · DEMO" if contexto["demo"] else "")
+    if respuesta:
+        return cabecera+" · IA · "+PROVEEDOR+"\n"+respuesta
+    if usar_ia:
+        cabecera+=" · IA sin respuesta válida. Se usaron cálculos locales."
+    return cabecera+"\n"+respuesta_local_6p(pregunta,acciones,fuentes)
+
+
 def justificar_6p(texto,refs,fuentes):
     nivel = min(NIVELES_6P.index(fuentes[k]["confianza"]) for k in refs)
     citas=" ".join(f"[{k}]" for k in refs)
-    return f"{texto} {citas} · Confianza {NIVELES_6P[nivel].lower()}"
+    debil=next(k for k in refs if fuentes[k]["confianza"]==NIVELES_6P[nivel])
+    return f"{texto} {citas} · Confianza {NIVELES_6P[nivel].lower()} · {motivo63(debil,fuentes[debil])} [{debil}]"
 
 
 def anexar_6p(texto,refs,fuentes):
@@ -4380,31 +4506,15 @@ def respuesta_6p(pregunta,contexto):
         ". Hasta cuatro conclusiones breves. En cada una cita los IDs de evidencia que justifican la acción. "
         "Usa solo IDs existentes. No escribas cifras en el texto, la aplicación mostrará las cifras de las fuentes. "
         "No confundas correlación y causa. Si faltan datos explica qué falta y cómo obtenerlo. "
+        "Da primero una acción concreta, explica por qué y qué indicador revisar después. "
+        "Los recuerdos N son preferencias o hipótesis antiguas, nunca hechos verificados. Las decisiones E y revisiones R son históricas. "
+        "Si hay conflicto con la ficha actual avisa de ello. No propongas un precio exacto ni confundas el presupuesto con el PVP. "
         "No atribuyas a una fuente lo que no dice.\n"+serializar({"pregunta":pregunta,"contexto":contexto}))
     raw=consultar_ia(ROLES4.get(contexto.get("especialista"),"")+" "+prompt)
     if not raw:
         return None
-    evidencia=contexto["evidencia"]
-    try:
-        extra=json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$","",raw,flags=re.I))
-        conclusiones=extra["conclusiones"]
-        lineas=[]
-        usadas=[]
-        for item in conclusiones[:4]:
-            refs=item["refs"]
-            texto=item["texto"].strip()
-            if not isinstance(refs,list) or not refs or len(refs)>5 or any(k not in evidencia for k in refs):
-                continue
-            # Las cifras se adjuntan desde los registros de la aplicación.
-            texto_sin_nombres=texto.replace(contexto["juego"],"")
-            if not texto or len(texto)>800 or re.search(r"\d|\[|\]",texto_sin_nombres):
-                continue
-            lineas.append(justificar_6p(texto,refs,evidencia))
-            usadas.extend(refs)
-        if lineas:
-            return anexar_6p("\n\n".join(lineas),usadas,evidencia)
-    except (ValueError,KeyError,TypeError,AttributeError,RecursionError):
-        pass
+    if respuesta:=validar63(raw,contexto):
+        return respuesta
     st.warning("No se pudo validar la respuesta y sus referencias. Se mostrará el análisis local.")
     return None
 
@@ -4424,17 +4534,21 @@ def informe_6p(p,fuentes,acciones,hoy):
 
 
 def respuesta_local_6p(pregunta,acciones,fuentes):
-    temas={"Precio":"precio|pvp|cobrar|costar","Recuperación":"copias|coste|presupuesto|recuper|venta|rentab",
+    temas={"Tesorería":"tesorer|caja|runway|liquidez","Preparación":"preparaci|revisi[oó]n|readiness","Decisiones":"decisi[oó]n|decisiones|decid","Lanzamiento":"lanzamiento|hito|checklist|prioridad","Memoria":"recuerd|memoria","Precio":"precio|pvp|cobrar|costar","Recuperación":"copias|coste|presupuesto|recuper|venta|rentab",
            "Visibilidad":"wishlist|visibilidad|deseos","Competencia":"rival|compet|referente",
            "Tendencia":"evoluci|twitch|tendencia|históric|jugador"}
     tema=next((k for k,v in temas.items() if re.search(v,pregunta,re.I)),None)
-    prefijos={"Precio":"C0","Recuperación":"F","Visibilidad":"W","Competencia":"C","Tendencia":("H","D")}
+    prefijos={"Tesorería":"T","Preparación":"R","Decisiones":"E","Lanzamiento":"L","Memoria":"N","Precio":"C0","Recuperación":"F","Visibilidad":"W","Competencia":"C","Tendencia":("H","D")}
     refs=["P1","P2"]
     if tema:
         refs.extend([k for k in fuentes if k.startswith(prefijos[tema])][:5])
     seleccion=[a for a in acciones if a[0]==tema or (tema=="Competencia" and a[0]=="Diferenciación")]
+    if tema=="Tesorería" and not seleccion:
+        seleccion=[("Tesorería","Revisar","Contrasta el saldo previsto con los gastos pendientes.",["T1"]) if "T1" in fuentes else ("Tesorería","Por medir","Registra caja, gasto mensual y meses pendientes en My Studio.",["P2"])]
+    if tema=="Memoria" and any(k.startswith("N") for k in fuentes):
+        seleccion=[("Memoria","Revisar","Revisa estos recuerdos antes de reutilizarlos.",[k]) for k in fuentes if k.startswith("N")]
     if not seleccion and not tema:
-        seleccion=acciones[:3]
+        seleccion=sorted(acciones,key=lambda a:0 if a[1] in ("Alto","Por confirmar") else 1)[:4]
     lineas=["Modo local · selección de cálculos y reglas del proyecto. Sin respuesta generativa."]
     if not seleccion:
         lineas.append("Faltan datos comparables para responder a esta consulta.")
@@ -4448,11 +4562,15 @@ def copiloto():
     p=proyecto
     hoy=datetime.now(timezone.utc).date()
     ask,mem,hist,comp,risk,act=tabs5(6)
+    uid=p["v4"]["uid"]
+    lectura=st.session_state.get("roles4",{}).get(uid)=="read"
     with ask:
         st.caption("Elige qué datos del proyecto quieres incluir antes de preguntar.")
-        opciones=st.multiselect(tr("Contexto adicional","Additional context"),["Notas","Conversación","Informes","Calendario","Último cruce"],
-            default=["Notas","Conversación"],key=f"opciones6_{indice}")
+        opciones=st.multiselect(tr("Contexto adicional","Additional context"),["Notas","Conversación","Informes","Calendario","Último cruce","Recuerdos","Decisiones","Revisiones"],
+            default=["Notas","Conversación"],key=f"opciones6_{uid}")
         especialista=st.selectbox(tr("Especialista","Specialist"),list(ROLES4))
+        st.caption(tr(f"{len(recuerdos63(p))}/8 recuerdos fijados. Activa Recuerdos, Decisiones o Revisiones para usarlos. Las conversaciones e informes anteriores pueden contener información ya citada.",
+                      f"{len(recuerdos63(p))}/8 pinned memories. Enable Recuerdos, Decisiones or Revisiones to use them. Prior chats and reports can include earlier citations."))
 
         st.text(f"Proyecto activo · {p['nombre']}   /   {', '.join(p['etiquetas']) or 'Sin etiquetas'}")
         if not p.get("confirmado",False) or not str(p.get("concepto") or "").strip():
@@ -4463,9 +4581,19 @@ def copiloto():
             st.caption("Anota tu público, mecánicas, presupuesto máximo y decisiones que quieres conservar. Exporta studio.json desde My Studio → Archivos antes de recargar.")
             with st.form("memoria6_"+p["v4"]["uid"]):
                 memoria=st.text_area(tr("Notas para próximas consultas","Notes for future questions"),p["memoria"],max_chars=4000,height=100)
-                if st.form_submit_button(tr("Guardar memoria","Save memory")):
+                if st.form_submit_button(tr("Guardar memoria","Save memory"),disabled=lectura) and not lectura:
                     p["memoria"]=memoria.strip()
                     st.success("Notas guardadas en este proyecto.")
+        lista=recuerdos63(p)
+        st.markdown(tr("#### Recuerdos fijados","#### Pinned memories")+f" · {len(lista)}/8")
+        st.caption(tr("Selecciona Recuerdos en Consulta para incluirlos. Son independientes del chat. Al borrar la conversación se conservan.",
+                      "Select Recuerdos in Ask to include them. They survive clearing the conversation."))
+        for k,recuerdo in enumerate(lista):
+            x,y=st.columns([4,1])
+            x.text(recuerdo)
+            if y.button(tr("Quitar","Remove"),key=f"quitar63_{uid}_{k}",disabled=lectura) and not lectura:
+                p["v4"]["recuerdos63"]=lista[:k]+lista[k+1:]
+                recargar4()
     with comp:
         rivales=rivales_6p(p,df_cat)
         nombres_r={int(r.app_id):str(r.nombre) for r in rivales.itertuples()}
@@ -4507,6 +4635,7 @@ def copiloto():
                     st.caption("Sin serie comparable seleccionada. No se infiere una tendencia a partir de una sola medición.")
     with risk:
         fuentes,acciones=diagnostico_6p(p,rivales,series,hoy)
+        ampliar63(p,fuentes,acciones,hoy,opciones)
         st.markdown(tr("#### Riesgos y próximas decisiones","#### Risks and next steps"))
         for tema,riesgo,accion,refs in acciones:
             with st.expander(f"{tema} · {riesgo}  /  "+ " ".join(f"[{k}]" for k in refs)):
@@ -4521,7 +4650,7 @@ def copiloto():
         informe=informe_6p(p,fuentes,acciones,hoy)
         a,b=st.columns(2)
         a.download_button("Descargar estrategia (.txt)",informe.encode("utf-8-sig"),"estrategia_indiepulse.txt","text/plain")
-        if b.button(tr("Guardar estrategia en My Studio","Save strategy in My Studio")):
+        if b.button(tr("Guardar estrategia en Informes","Save strategy in Reports"),disabled=lectura) and not lectura:
             if informe not in p["informes"]:
                 p["informes"].append(informe)
             st.success("Disponible en Informes y en el dossier HTML.")
@@ -4529,12 +4658,9 @@ def copiloto():
         st.markdown(tr("#### Pregunta sobre tu juego","#### Ask about your game"))
         contexto={"juego":p["nombre"],"fecha":str(hoy),"demo":DEMO,"evidencia":fuentes,"especialista":especialista}
         v=p["v4"]
-        if v["burn"]:
-            fuentes["T1"]=dict(dato=f"Caja {v['cash']} EUR, gasto mensual {v['burn']} EUR, ingresos {v['inflow']} EUR y {v['months']} meses pendientes.",fuente="Tesorería",confianza="Media")
-        if v["audience"] or v["usp"]:
-            fuentes["M1"]=dict(dato=v["audience"]+" / "+v["usp"],fuente="Perfil público",confianza="Media")
-        if v["campaigns"]:
-            fuentes["M2"]=dict(dato=serializar(v["campaigns"][-3:]),fuente="Campañas declaradas",confianza="Media")
+        contexto["acciones calculadas"]=acciones
+        st.caption(tr("La confianza refleja la calidad de la fuente más débil de cada conclusión. Comprueba que la interpretación encaja con los datos.",
+                      "Confidence reflects the weakest cited source. Check whether the interpretation matches the evidence."))
     with act:
         orden=st.text_input("Acción solicitada · rivales, simulación, fechas, campaña o dossier",key="orden_"+v["uid"])
         preparar=st.button(tr("Preparar acción","Prepare action"),disabled=not orden.strip())
@@ -4560,7 +4686,7 @@ def copiloto():
         with st.expander("Revisar el contexto de la consulta"):
             st.code(serializar(contexto),language="json")
     with hist:
-        if st.button("Borrar conversación del proyecto"):
+        if st.button("Borrar conversación del proyecto",disabled=lectura) and not lectura:
             p["chat"]=[]
             recargar4()
         for pregunta,respuesta in p["chat"][-10:]:
@@ -4572,26 +4698,50 @@ def copiloto():
     else:
         hist.caption(tr("Todavía no hay consultas.","No questions yet."))
     with ask:
-        sugerida=st.button("Generar análisis estratégico con IA",disabled=not usar_ia)
-        pregunta=st.chat_input(f"Pregunta sobre {p['nombre']}",max_chars=1500,key=f"pregunta6_{indice}")
+        if lectura:
+            st.caption(tr("Solo lectura. Puedes consultar el historial y descargar la estrategia.","Read only. Browse history and download the strategy."))
+        a,b=st.columns(2)
+        sugerida=a.button(tr("Generar estrategia","Generate strategy"),disabled=lectura,key="estrategia63_"+uid)
+        urgente=b.button(tr("¿Qué hago primero?","What comes first?"),disabled=lectura,key="urgente63_"+uid)
+        pregunta=st.chat_input(f"Pregunta sobre {p['nombre']}",max_chars=1500,key=f"pregunta6_{uid}",disabled=lectura)
         if sugerida:
             pregunta="Prepara un informe personalizado de posicionamiento, precio, riesgos y siguientes acciones considerando mi concepto, mis restricciones, los rivales y sus tendencias."
-        if pregunta and pregunta.strip():
+        elif urgente:
+            pregunta="¿Qué hago primero esta semana? Prioriza los problemas más urgentes con sus evidencias y cómo medir el resultado."
+        if pregunta and pregunta.strip() and not lectura:
             with st.spinner("Contrastando las fuentes del proyecto…"):
-                respuesta=respuesta_6p(pregunta,contexto) if usar_ia else None
-            if not respuesta:
-                respuesta=respuesta_local_6p(pregunta,acciones,fuentes)
-            elif sugerida:
-                p["informes"].append(respuesta)
-            p["chat"].append([pregunta,"["+especialista+"] "+respuesta])
+                respuesta=respuesta63(pregunta,contexto,acciones,usar_ia)
+            if sugerida and not usar_ia:
+                respuesta="Modo local · estrategia calculada sin IA generativa.\n"+informe
+            turno=[pregunta,"["+especialista+"] "+respuesta]
+            p["chat"].append(turno)
+            registro="\n".join(turno)
+            if sugerida and registro not in p["informes"]:
+                p["informes"].append(registro)
             recargar4()
         if not p["chat"]:
-            st.caption("Envía una pregunta en el chat para guardar la respuesta en Informes → Mis informes.")
-        if st.button("★ Guardar última respuesta",disabled=not p["chat"]):
+            st.caption("Envía una pregunta para guardar la respuesta en Informes → Mis informes.")
+        elif not lectura:
             registro="\n".join(p["chat"][-1])
-            if registro not in p["informes"]:
+            guardada=registro in p["informes"]
+            if st.button("★ Guardar última respuesta",disabled=guardada):
                 p["informes"].append(registro)
-            st.success("Guardada en My Studio.")
+                st.success("Guardada en Informes.")
+            if guardada:
+                st.caption(tr("Esta respuesta ya está en Informes.","This reply is already in Reports."))
+            with st.expander(tr("Recordar para futuras consultas","Remember for future questions")):
+                st.caption(tr("Edita lo que quieras conservar. Activa Recuerdos en Contexto adicional para compartirlo con el copiloto.",
+                              "Edit what to keep. Enable Recuerdos in Additional context to share it with Copilot."))
+                import hashlib
+                firma=hashlib.sha256(registro.encode()).hexdigest()[:16]
+                valor=st.text_area(tr("Resumen editable","Editable summary"),p["chat"][-1][1].split("Fuentes utilizadas")[0][:1200],
+                                   max_chars=1200,key=f"pin63_{uid}_{firma}")
+                if st.button(tr("Fijar en Memoria","Pin to memory"),key="guardar63_"+uid):
+                    if fijar63(p,valor):
+                        recargar4()
+                    else:
+                        st.info(tr("Comprueba que el texto no esté vacío o repetido y que haya espacio en Memoria.",
+                                   "Check for empty text, duplicates or a full memory."))
 
 
 def serie4(p):
@@ -6441,7 +6591,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
+    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
     opciones=list(dict.fromkeys(buscar60(q,sinonimos)))
     if not q:
         st.caption(tr("Fija tus herramientas en Inicio → Personalizar inicio. Busca también por AppID.",
@@ -6909,7 +7059,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 6.2</div>
+            <div class="crt-insert-coin">VERSION 6.3</div>
         </div>
 
     </div>
