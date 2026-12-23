@@ -1,4 +1,4 @@
-# INDIEPULSE V5.9. streamlit run app.py | python app.py --sync
+# INDIEPULSE V6.0. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -569,6 +569,8 @@ def salir4():
     except Exception:
         pass
     st.session_state.clear()
+    if "vista" in st.query_params:
+        del st.query_params["vista"]
     if "seccion" in st.query_params:
         del st.query_params["seccion"]
 
@@ -972,6 +974,7 @@ if st.session_state.get("nav_modulo") not in MODULOS_NAV:
     ruta_actual=st.query_params.get("seccion","inicio")
     posicion=RUTAS_MODULO.index(ruta_actual) if ruta_actual in RUTAS_MODULO else 0
     st.session_state["nav_modulo"]=MODULOS_NAV[posicion]
+    st.session_state["destino5"]=(posicion,st.query_params.get("vista","0") if ruta_actual in RUTAS_MODULO else 0)
 if "modo_lectura_aplus" not in st.session_state:
     st.session_state["modo_lectura_aplus"] = False
 if "saltar_a_juego" not in st.session_state:
@@ -3226,7 +3229,7 @@ def nichos_v3():
                 return
             st.dataframe(grupo[["nombre","precio_eur","total_resenas","neto"]].sort_values("neto",ascending=False),hide_index=True)
             if st.toggle("Evolución de jugadores de este cruce"):
-                serie=cargar_historico_pulso(30)
+                serie=historia60(30)
                 serie=serie[serie.app_id.isin(grupo.app_id)].copy()
                 if serie.empty:
                     sin_hist()
@@ -3244,6 +3247,8 @@ def nichos_v3():
                 guardar_par41(par,grupo)
 
 def tendencias5():
+    if not tabs2[3].open:
+        return
     with tabs2[3]:
         with st.expander("🚀 "+tr("Nichos emergentes","Emerging niches"),expanded=True):
             ranking=tendencias(serie_bq("historico_nichos"))
@@ -3628,53 +3633,65 @@ def competidores57(p,hist):
         st.download_button(tr("Descargar grupo CSV","Download group CSV"),exportar.to_csv(index=False).encode("utf-8-sig"),"radar_competidores.csv","text/csv",key="csv57")
 
 
+def historia60(dias):
+    try:
+        return cargar_historico_pulso(dias)
+    except Exception as exc:
+        st.warning(tr("No se pudo leer el histórico. Revisa pulso_tiempo_real y sus permisos. ",
+                      "History unavailable. Check pulso_tiempo_real and permissions. ")+type(exc).__name__)
+        return pd.DataFrame(columns=["app_id","nombre_juego","franja_horaria","jugadores_steam","espectadores_twitch","canales_twitch"])
+
+
 def radar_v3():
-    with tabs4[3]:
-        with st.expander("📊 "+tr("Precios, descuentos y actividad","Price and activity history"),expanded=True):
-            if nombres:
-                i=st.selectbox("Histórico por juego",list(nombres),format_func=nombres.get)
-                h=serie_bq("historico_precios",i)
-                if h.empty:
+    if tabs4[3].open:
+        with tabs4[3]:
+            with st.expander("📊 "+tr("Precios, descuentos y actividad","Price and activity history"),expanded=True):
+                if nombres:
+                    i=st.selectbox("Histórico por juego",list(nombres),format_func=nombres.get)
+                    h=serie_bq("historico_precios",i)
+                    if h.empty:
+                        sin_hist()
+                    else:
+                        h=h.sort_values("dia").copy()
+                        h["nuevas"]=h.resenas.diff()
+                        for cols in [["precio","descuento"],["jugadores","twitch"],["nuevas","positivas"]]:
+                            st.plotly_chart(estilar_grafico(px.line(h.astype({k:float for k in cols}),x="dia",y=cols,markers=True,height=270,color_discrete_sequence=PALETA_ARCADE)),width="stretch")
+                        st.dataframe(h.groupby("descuento")[["jugadores","nuevas","twitch"]].mean().round(1))
+                        st.caption("Medias por descuento, sin inferir causalidad. Nuevas = diferencia entre capturas. El precio procede del catálogo.")
+                        if "origen" in h:
+                            st.caption(f"Última actualización del catálogo de este juego · {h.origen.iloc[-1]}")
+                        st.download_button("CSV · histórico de precios",h.to_csv(index=False),"precios.csv")
+    if tabs4[4].open:
+        with tabs4[4]:
+            with st.expander("🎙 Creator Score // PR",expanded=True):
+                streams=serie_bq("historico_streamers")
+                if streams.empty:
                     sin_hist()
                 else:
-                    h=h.sort_values("dia").copy()
-                    h["nuevas"]=h.resenas.diff()
-                    for cols in [["precio","descuento"],["jugadores","twitch"],["nuevas","positivas"]]:
-                        st.plotly_chart(estilar_grafico(px.line(h.astype({k:float for k in cols}),x="dia",y=cols,markers=True,height=270,color_discrete_sequence=PALETA_ARCADE)),width="stretch")
-                    st.dataframe(h.groupby("descuento")[["jugadores","nuevas","twitch"]].mean().round(1))
-                    st.caption("Medias por descuento, sin inferir causalidad. Nuevas = diferencia entre capturas. El precio procede del catálogo.")
-                    if "origen" in h:
-                        st.caption(f"Última actualización del catálogo de este juego · {h.origen.iloc[-1]}")
-                    st.download_button("CSV · histórico de precios",h.to_csv(index=False),"precios.csv")
-    with tabs4[4]:
-        with st.expander("🎙 Creator Score // PR",expanded=True):
-            streams=serie_bq("historico_streamers")
-            if streams.empty:
-                sin_hist()
-            else:
-                tags=st.multiselect(tr("Afinidad por etiqueta","Tag affinity"),todas_etiquetas_global,default=[t for t in proyecto["etiquetas"] if t in todas_etiquetas_global])
-                idioma=st.selectbox(tr("Idioma preferido","Preferred language"),[""]+sorted(set(streams.idioma.dropna())-{""}))
-                ids=set(df_cat.loc[df_cat.tags.map(lambda t:bool(set(tags)&set(t))),"app_id"]) if tags else set()
-                ranking=ranking_creadores(streams,ids,idioma)
-                st.caption("Muestras de 30 días, máximo 100 canales por juego y toma. Pesos de afinidad 25 %, días 15 %, audiencia 10 %, regularidad 15 %, variedad indie 10 %, audiencia repartida 10 % e idioma 15 %.")
-                if not ranking.empty:
-                    if DEMO:
-                        ranking=ranking.drop(columns="Twitch")
-                    st.dataframe(ranking.head(100),hide_index=True,column_config={"Twitch":st.column_config.LinkColumn()})
-                    seleccion=st.multiselect(tr("Añadir a campaña","Add to campaign"),ranking.Canal.tolist())
-                    if st.button(tr("Guardar contactos","Save contacts")):
-                        for login in seleccion:
-                            proyecto["canales"].setdefault(login,ESTADOS[0])
-                        st.success("Contactos guardados en My Studio.")
+                    tags=st.multiselect(tr("Afinidad por etiqueta","Tag affinity"),todas_etiquetas_global,default=[t for t in proyecto["etiquetas"] if t in todas_etiquetas_global])
+                    idioma=st.selectbox(tr("Idioma preferido","Preferred language"),[""]+sorted(set(streams.idioma.dropna())-{""}))
+                    ids=set(df_cat.loc[df_cat.tags.map(lambda t:bool(set(tags)&set(t))),"app_id"]) if tags else set()
+                    ranking=ranking_creadores(streams,ids,idioma)
+                    st.caption("Muestras de 30 días, máximo 100 canales por juego y toma. Pesos de afinidad 25 %, días 15 %, audiencia 10 %, regularidad 15 %, variedad indie 10 %, audiencia repartida 10 % e idioma 15 %.")
+                    if not ranking.empty:
+                        if DEMO:
+                            ranking=ranking.drop(columns="Twitch")
+                        st.dataframe(ranking.head(100),hide_index=True,column_config={"Twitch":st.column_config.LinkColumn()})
+                        seleccion=st.multiselect(tr("Añadir a campaña","Add to campaign"),ranking.Canal.tolist())
+                        if st.button(tr("Guardar contactos","Save contacts")):
+                            for login in seleccion:
+                                proyecto["canales"].setdefault(login,ESTADOS[0])
+                            st.success("Contactos guardados en My Studio.")
+                    else:
+                        st.info("Sin canales afines.")
+    if tabs4[3].open:
+        with tabs4[3]:
+            with st.expander("🚩 Estrenos registrados"):
+                lanz=serie_bq("historico_lanzamientos")
+                if lanz.empty:
+                    sin_hist()
                 else:
-                    st.info("Sin canales afines.")
-    with tabs4[3]:
-        with st.expander("🚩 Estrenos registrados"):
-            lanz=serie_bq("historico_lanzamientos")
-            if lanz.empty:
-                sin_hist()
-            else:
-                st.dataframe(lanz.sort_values("dia",ascending=False).drop_duplicates("app_id"),hide_index=True)
+                    st.dataframe(lanz.sort_values("dia",ascending=False).drop_duplicates("app_id"),hide_index=True)
 
 
 def dossier(p):
@@ -5738,21 +5755,15 @@ def semana59(p,diagnostico,hoy):
     titulo=tr("Plan semanal","Weekly plan")+f" · {hoy:%d/%m} – {hoy+timedelta(days=6):%d/%m}"
     with st.expander("★ "+titulo,expanded=False):
         if not p["confirmado"]:
-            st.caption(tr("Confirma la ficha para calcular el plan con tus cifras.",
-                          "Confirm your project to build a plan from your numbers."))
+            st.caption(tr("Confirma la ficha para calcular el plan con tus cifras.","Confirm your project to build a plan from your numbers."))
             enlace5(st,5,0,key+"setup",tr("Completar mi proyecto","Set up project"))
             return
-        cabecera=titulo+" · "+p["nombre"]
-        if DEMO:
-            cabecera+=" · DEMO"
+        cabecera=titulo+" · "+p["nombre"]+(" · DEMO" if DEMO else "")
         st.text(cabecera)
         pendientes,excluir=canales59(p)
         firma=(uid,hoy,DEMO,st.session_state.get("locale"),p["nombre"],tuple(p["etiquetas"]),
                tuple(p["rivales"].items()),tuple(sorted(excluir)))
         cache=st.session_state.get("sem59_actividad",{})
-        def consultar():
-            st.session_state["sem59_actividad"]=dict(firma=firma,datos=actividad59(p,hoy),
-                                                    hora=datetime.now(timezone.utc).strftime("%H:%M UTC"))
         bloques=[]
         def bloque(nombre,lineas,i,j,accion):
             bloques.append(nombre+"\n"+"\n".join(lineas))
@@ -5783,8 +5794,9 @@ def semana59(p,diagnostico,hoy):
                    "No flags in the metrics checked.")],5,1,tr("Presupuesto","Budget"))
         bloque(tr("Decisión para revisar","Decision to review"),[revision59(p,hoy)],5,6,tr("Decisiones","Decisions"))
         if st.button(tr("Actualizar rivales y creadores · 7 días","Refresh rivals and creators · 7 days"),key=key+"refresh"):
-            consultar()
-            cache=st.session_state["sem59_actividad"]
+            with st.spinner(tr("Comparando muestras…","Comparing samples…")):
+                cache=dict(firma=firma,datos=actividad59(p,hoy),hora=datetime.now(timezone.utc).strftime("%H:%M UTC"))
+                st.session_state["sem59_actividad"]=cache
         activo=cache.get("firma")==firma
         rivales,canales,errores=cache["datos"] if activo else ([],[],[])
         fuente=(("DEMO" if DEMO else "BigQuery")+" · "+cache["hora"] if activo else tr("Listas del proyecto","Project lists"))
@@ -5814,6 +5826,44 @@ def semana59(p,diagnostico,hoy):
                           "text/plain",key=key+"txt")
 
 
+def preparacion60(p,filas,hoy):
+    if not p["confirmado"] or date.fromisoformat(p["fecha"])<=hoy:
+        return None,[],[]
+    escala={"riesgo":0,"revisar":50,"ok":100}
+    valores=[(tema,escala.get(tipo),paso,i,j) for tipo,tema,dato,paso,i,j in filas]
+    checklist=[r for r in hoja55(p,hoy) if r["fase"]==0]
+    if checklist:
+        avance=round(100*sum(r["ok"] for r in checklist)/len(checklist))
+        valores.append((tr("Hitos previos","Pre-launch milestones"),avance,tr("Abrir checklist","Open checklist"),5,5))
+    medidos=[n for _,n,*_ in valores if n is not None]
+    faltan=[t for t,n,*_ in valores if n is None]
+    # Se evita mostrar una nota global con cobertura incompleta.
+    return (round(sum(medidos)/len(medidos)) if medidos and not faltan else None),valores,faltan
+
+
+def panel60(p,filas,hoy):
+    nota,valores,faltan=preparacion60(p,filas,hoy)
+    if not valores:
+        return
+    titulo=tr("Preparación para el lanzamiento","Launch readiness")
+    total=len(valores)
+    resumen=f"{nota}/100" if nota is not None else tr(f"{total-len(faltan)}/{total} áreas medidas",f"{total-len(faltan)}/{total} areas measured")
+    if nota is not None:
+        st.progress(nota,text=titulo+" · "+resumen)
+    else:
+        st.caption(titulo+" · "+resumen+" · "+tr("Por medir · ","Missing · ")+", ".join(faltan))
+    with st.expander(tr("Cómo mejorar la preparación","How to improve readiness")):
+        st.caption(tr("Cada área pesa lo mismo. Riesgo vale 0, revisar 50 y en línea 100. El checklist usa el porcentaje de hitos previos completados. La nota solo aparece al medir todas las áreas. No predice ventas.",
+                      "Equal weights. Risk scores 0, review 50 and on track 100. Checklist points reflect completed pre-launch milestones. All areas are required. This is not a sales forecast."))
+        for k,(tema,n,paso,i,j) in enumerate(valores):
+            a,b=st.columns([2,1],vertical_alignment="center")
+            if n is None:
+                a.caption(tema+" · "+tr("Por medir","Missing data"))
+            else:
+                a.progress(n,text=tema+f" · {n}/100")
+            enlace5(b,i,j,f"score60_{k}",paso)
+
+
 def tablero4(p):
     v=p["v4"]
     hoy=date.today()
@@ -5835,6 +5885,7 @@ def tablero4(p):
         st.caption(resumen5+"   /   "+tr("Caja en meses","Runway in months")+f" · {round(a,1) if a is not None else '—'}   /   "+tr("Wishlists por semana","Weekly wishlists")+f" · {round(semanal*7) if semanal is not None else '—'}")
     if "Estado" in v["panels"] or not p["confirmado"]:
         panel54(p,diagnostico)
+        panel60(p,diagnostico,hoy)
     semana59(p,diagnostico,hoy)
     graf,x=st.columns([1.3,1]) if {"Estado","Misiones"}<=set(v["panels"]) else (st,st)
     if "Estado" in v["panels"]:
@@ -5873,6 +5924,7 @@ def tablero4(p):
         opciones=["Estado","Misiones","Avisos","Mercado"]
         v["panels"]=st.multiselect(tr("Paneles","Panels"),opciones,default=[i for i in v["panels"] if i in opciones],
             format_func=lambda x:tr(x,dict(Estado="Status",Misiones="Missions",Avisos="Alerts",Mercado="Market")[x]),key="panels"+v["uid"])
+        editar60(p)
         extra=st.text_input(tr("Nueva misión","New mission"),max_chars=90)
         if st.button(tr("Añadir misión","Add mission")) and extra.strip() and extra not in v["custom"]:
             v["custom"].append(extra.strip())
@@ -5977,24 +6029,79 @@ def titulo5(i):
 def nombres5(i):
     return tr(*NAV5[i][3:]).split("|")
 
+def indice60(valor,n):
+    t=str(valor)
+    return int(t) if t.isascii() and t.isdigit() and len(t)<=2 and int(t)<n else 0
+
+
+def recordar60(i,j):
+    st.session_state.setdefault("pestanas60",{})[i]=j
+    st.session_state["destino5"]=(i,j)
+    # Solo se publican rutas e índices. Ningún dato de la ficha va en la URL.
+    for clave,valor in (("seccion",RUTAS_MODULO[i] if i else ""),("vista",str(j) if j else "")):
+        if valor and st.query_params.get(clave)!=valor:
+            st.query_params[clave]=valor
+        elif not valor and clave in st.query_params:
+            del st.query_params[clave]
+
+
 def ir5(i,j=0):
     st.session_state["nav_modulo"]=MODULOS_NAV[i]
-    if i==0:
-        if "seccion" in st.query_params:
-            del st.query_params["seccion"]
-    elif st.query_params.get("seccion")!=RUTAS_MODULO[i]:
-        st.query_params["seccion"]=RUTAS_MODULO[i]
-    st.session_state["destino5"]=(i,j)
+    recordar60(i,indice60(j,len(nombres5(i))))
     st.session_state["salto5"]=st.session_state.get("salto5",0)+1
+
 
 def tabs5(i):
     nombres=nombres5(i)
     destino=st.session_state.get("destino5",(i,0))
-    j=destino[1] if destino[0]==i else 0
-    # My Studio ya construye todos sus paneles. Cambiar de pestaña es local.
-    # El resto conserva sus eventos, incluido Descubrimiento bajo demanda.
-    cambio="ignore" if i==5 else "rerun"
-    return st.tabs(nombres,default=nombres[j],key=f'tabs5_{i}_{st.session_state.get("salto5",0)}_{st.session_state.get("locale","ES")}',on_change=cambio)
+    j=indice60(destino[1] if destino[0]==i else 0,len(nombres))
+    key=f'tabs5_{i}_{st.session_state.get("salto5",0)}_{st.session_state.get("locale","ES")}'
+    # El valor predeterminado se mantiene fijo durante la vida del widget.
+    inicio=st.session_state.setdefault("inicio60",{})
+    if inicio.get(i,(None,))[0]!=key:
+        inicio[i]=(key,j)
+    tabs=st.tabs(nombres,default=nombres[inicio[i][1]],key=key,on_change="rerun")
+    seleccion=next((k for k,t in enumerate(tabs) if t.open),j)
+    recordar60(i,seleccion)
+    return tabs
+
+
+def opciones60():
+    return {f"{i}.{j}":(i,j) for i in range(len(NAV5)) for j in range(len(nombres5(i)))}
+
+
+def accesos60(p):
+    opciones=opciones60()
+    datos=p["v4"].get("atajos60",[])
+    return list(dict.fromkeys(x for x in datos if isinstance(x,str) and x in opciones))[:4] if isinstance(datos,list) else []
+
+
+def editar60(p):
+    v=p["v4"]
+    opciones=opciones60()
+    def etiqueta(x):
+        i,j=opciones[x]
+        return titulo5(i)+" · "+nombres5(i)[j]
+    with st.form("preferidas60_"+v["uid"]):
+        sel=st.multiselect(tr("Fijar hasta cuatro herramientas en la barra lateral","Pin up to four tools to the sidebar"),
+            list(opciones),default=accesos60(p),format_func=etiqueta,max_selections=4)
+        if st.form_submit_button(tr("Guardar accesos","Save shortcuts"),
+                                 disabled=st.session_state.get("roles4",{}).get(v["uid"])=="read"):
+            v["atajos60"]=sel
+            recargar4()
+
+
+def buscar60(q,sinonimos):
+    if not q:
+        return [opciones60()[x] for x in accesos60(proyecto)]+[(5,0),(1,0),(1,4),(2,2),(3,1),(6,0),(9,0)]
+    resultados=[]
+    for i,j in opciones60().values():
+        nombre=normal_texto5(nombres5(i)[j])
+        texto=normal_texto5(nombre+" "+titulo5(i)+" "+sinonimos.get((i,j),""))
+        if all(t in texto for t in q.split()):
+            resultados.append((0 if q==nombre else 1 if q in nombre else 2,i,j))
+    return [(i,j) for _,i,j in sorted(resultados)]
+
 
 def enlace5(donde,i,j,key,texto=None,principal=False):
     donde.button(texto or nombres5(i)[j],key=key,on_click=ir5,args=(i,j),icon=f":material/{NAV5[i][2]}:",type="primary" if principal else "secondary",width="stretch")
@@ -6006,8 +6113,11 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales emergentes descuentos cambios precio rival competencia competitors",(0,0):"plan semanal director estrategia semana weekly plan diagnostico viabilidad riesgos estudio viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves",(8,1):"pptx pitch pdf powerpoint",(9,0):"guardar respuestas dossier", (11,1):"reglas avisos"}
-    opciones=[(i,j) for i in range(len(NAV5)) for j,t in enumerate(nombres5(i)) if q in normal_texto5(t+" "+titulo5(i)+" "+sinonimos.get((i,j),""))] if q else [(5,0),(1,0),(1,4),(2,2),(3,1),(6,0),(9,0)]
+    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
+    opciones=list(dict.fromkeys(buscar60(q,sinonimos)))
+    if not q:
+        st.caption(tr("Fija tus herramientas en Inicio → Personalizar inicio. Busca también por AppID.",
+                      "Pin tools in Home → Customize home. You can also search by AppID."))
     juegos=[i for i,n in nombres.items() if q and (q in normal_texto5(n) or q==str(i))][:5]
     informes=[x for x in proyecto["informes"] if q and q in normal_texto5(x)]
     for i,j in opciones[:10]:
@@ -6055,6 +6165,29 @@ def guia5():
     n=len(RUTAS5[fase])
     with st.container(border=True):
         st.progress((pos+1)/n,text=f"{pos+1} / {n} · {titulo5(i)} · {nombres5(i)[j]}")
+        pistas={
+          (5,0):("Define el concepto, el presupuesto y la fecha. Confirma la ficha para activar el plan semanal.","Enter the concept, budget and date. Confirm the project to enable the weekly plan."),
+          (2,0):("Filtra por reseñas y compara el rango de precios de cada nicho.","Filter by reviews and compare niche price ranges."),
+          (1,0):("Compara dos juegos parecidos y guarda los rivales que quieras seguir.","Compare two similar games and save the rivals you want to track."),
+          (1,4):("Revisa el PVP y el reparto de descuentos. Guarda un escenario para evaluar la recuperación.","Check pricing and discounts. Save a scenario to assess break-even."),
+          (5,1):("Registra caja, ingresos y gasto mensual para comprobar tu autonomía.","Add cash, income and monthly costs to check runway."),
+          (5,3):("Registra las wishlists de hoy y otra fecha para medir el ritmo.","Record today's wishlists and another date to measure growth."),
+          (1,2):("Acota la audiencia para encontrar canales adecuados para tu campaña.","Filter by viewer count to find channels for your campaign."),
+          (7,0):("Registra una campaña y toma una medida inicial de wishlists.","Log a campaign and a starting wishlist count."),
+          (7,2):("Planifica la próxima publicación e incluye una llamada a la acción.","Schedule your next post with a call to action."),
+          (5,5):("Marca los hitos ya completados y revisa los críticos.","Check off completed milestones and review critical tasks."),
+          (3,0):("Comprueba las coincidencias en los siete días anteriores y posteriores al estreno.","Check releases within seven days of launch."),
+          (3,1):("Compara semanas y revisa si el calendario tiene cobertura suficiente.","Compare weeks and check calendar coverage."),
+          (7,3):("Prepara los enlaces y materiales de prensa antes de contactar con creadores.","Prepare press links and assets before reaching out."),
+          (6,0):("Pregunta qué decisión conviene revisar y pide las cifras que la justifican.","Ask which decision to review and request supporting figures."),
+          (4,0):("Comprueba la fecha de la muestra antes de comparar audiencias.","Check sample dates before comparing audiences."),
+          (4,2):("Compara la última toma con 24 horas o siete días atrás.","Compare the latest sample with one day or one week ago."),
+          (1,1):("Busca problemas repetidos en reseñas de juegos similares.","Look for recurring issues in reviews of similar games."),
+          (11,1):("Elige las señales de mercado que quieres vigilar.","Choose the market signals you want to monitor.")}
+        if (i,j) in pistas:
+            st.write(tr(*pistas[i,j]))
+        if st.session_state.get("destino5")!=(i,j):
+            enlace5(st,i,j,"retomar60",tr("Retomar este paso","Resume this step"))
         st.caption(tr("Guarda el formulario de cada pantalla antes de continuar.","Save each form before continuing."))
         a,b,c=st.columns(3)
         a.button(tr("Salir de la guía","Leave guide"),on_click=paso5,args=(0,),width="stretch")
@@ -6117,19 +6250,29 @@ def evolucion5(p):
 def interfaz4():
     with st.sidebar:
         st.markdown("### INDIEPULSE")
+        atajos=accesos60(proyecto)
+        if atajos:
+            st.caption(tr("★ FIJADOS","★ PINNED"))
+            for k,x in enumerate(atajos):
+                i,j=opciones60()[x]
+                enlace5(st,i,j,f"pin60_{k}_{x}",nombres5(i)[j])
+        memoria=st.session_state.get("pestanas60",{})
         for grupo,items in [("",[0,5]),(tr("INVESTIGACIÓN","RESEARCH"),[1,2,4,10]),(tr("LANZAMIENTO","LAUNCH"),[3,7,8]),(tr("ESTUDIO","STUDIO"),[6,9,11])]:
             if grupo:
                 st.caption(grupo)
             for i in items:
-                enlace5(st,i,0,"side4"+str(i),titulo5(i),st.session_state.nav_modulo==MODULOS_NAV[i])
+                enlace5(st,i,memoria.get(i,0),"side4"+str(i),titulo5(i),st.session_state.nav_modulo==MODULOS_NAV[i])
         with st.expander(tr("Ajustes","Settings")):
             style=st.selectbox("Tema / Theme",["Arcade","Studio Dark","Studio Light"],key="tema4")
             st.selectbox("Idioma / Language",["ES","EN"],key="locale")
             st.toggle("A+",key="modo_lectura_aplus",help="Modo lectura limpia sin scanlines ni fuentes pixel")
-            if st.button("↻ RESET", width="stretch"):
+            if st.button(tr("↻ Actualizar datos","↻ Refresh data"), width="stretch"):
                 cargar_catalogo.clear()
                 cargar_pulso_vivo.clear()
                 cargar_calendario.clear()
+                cargar_historico_pulso.clear()
+                serie_bq.clear()
+                st.session_state.pop("sem59_actividad",None)
                 importadas41.clear()
                 etiquetas_extra.clear()
                 st.session_state.pop("cache_vivos_ok", None)
@@ -6375,15 +6518,36 @@ color:#dffaff!important;font-size:clamp(.8rem,1.25vw,1.35rem)!important;font-wei
 try:
     with st.spinner("LOADING // STEAM + TWITCH"):
         df_cat=consolidar(cargar_catalogo())
-        df_pulso=cargar_pulso_vivo()
-        df_cal=cargar_calendario()
+        fallos60=[]
+        def fuente60(fn,tabla,campos):
+            try:
+                datos=fn()
+                if not set(campos)<=set(datos.columns):
+                    raise ValueError("schema")
+                return datos
+            except Exception as exc:
+                fallos60.append(tabla+" · "+type(exc).__name__)
+                return pd.DataFrame(columns=campos)
+        df_pulso=fuente60(cargar_pulso_vivo,"pulso_tiempo_real","app_id nombre_juego fecha_hora jugadores_steam espectadores_twitch canales_emitiendo_twitch".split())
+        df_cal=fuente60(cargar_calendario,"calendario_proximos","app_id nombre fecha_prevista categoria_competencia".split())
         df_cat,df_cal,existe41=unificar41(df_cat,df_cal)
         tags_por_id=df_cat.set_index("app_id")["tags"].to_dict()
 except Exception as exc:
-    st.error("BigQuery no disponible. Revisa las tres tablas base y los permisos. "+type(exc).__name__)
+    st.error(tr("No se pudo preparar el catálogo. Comprueba catalogo_juegos y sus permisos. ",
+                "Catalog unavailable. Check catalogo_juegos and its permissions. ")+type(exc).__name__)
+    if st.button(tr("Reintentar","Retry"),key="retrycat60"):
+        cargar_catalogo.clear()
+        st.rerun()
     if st.session_state.get("proyectos"):
         st.download_button("Respaldo de proyectos",serializar(st.session_state.proyectos),"studio.json")
     st.stop()
+if fallos60:
+    st.warning(tr("Datos parciales. Revisa las tablas y permisos, luego pulsa Reintentar. ",
+                  "Partial data. Check tables and permissions, then retry. ")+", ".join(fallos60))
+    if st.button(tr("Reintentar","Retry"),key="retry60"):
+        cargar_pulso_vivo.clear()
+        cargar_calendario.clear()
+        st.rerun()
 conteo_cat41=Counter(t for ts in df_cat.tags for t in ts)
 todas_etiquetas_global=sorted(TAGS41|set(conteo_cat41)|{t for ts in df_cal.get("tags",[]) for t in ts})
 df_cat_unicos = df_cat
@@ -6405,8 +6569,8 @@ df_pulso_resumen = (
 # ==========================================================
 # 5. MARQUESINA CRT Y BOTONERA ARCADE DE 16 BITS
 # ==========================================================
-ultima_pulso = pd.to_datetime(df_pulso["fecha_hora"]).max() if not df_pulso.empty else None
-sync_txt = ultima_pulso.strftime("%d/%m %H:%M UTC") if pd.notnull(ultima_pulso) else "BOOTING"
+ultima_pulso = pd.to_datetime(df_pulso["fecha_hora"],errors="coerce",utc=True).max() if not df_pulso.empty else None
+sync_txt = ultima_pulso.strftime("%d/%m %H:%M UTC") if pd.notnull(ultima_pulso) else "N/D"
 
 st.markdown(
     f"""
@@ -6417,7 +6581,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 5.9</div>
+            <div class="crt-insert-coin">VERSION 6.0</div>
         </div>
 
     </div>
@@ -6440,6 +6604,8 @@ nombres={int(k):str(v) for k,v in zip(df_cat.app_id,df_cat.nombre) if pd.notna(v
 if "proximo" in st.session_state:
     st.session_state["proyecto_id"]=st.session_state.pop("proximo")
 a,b,c,d=st.columns([2.4,2.4,1.35,1.65],vertical_alignment="bottom")
+if st.session_state.get("proyecto_id",0) not in range(len(proyectos)):
+    st.session_state["proyecto_id"]=0
 indice=a.selectbox("MY STUDIO",range(len(proyectos)),format_func=lambda i:f"{i+1} · {proyectos[i]['nombre']}",key="proyecto_id")
 proyecto=proyectos[indice]
 proyecto["etiquetas"]=normal41(proyecto["etiquetas"])
@@ -6447,14 +6613,14 @@ todas_etiquetas_global=sorted(set(todas_etiquetas_global).union(proyecto["etique
 interfaz4()
 if st.session_state.get("roles4",{}).get(proyecto["v4"]["uid"])=="read":
     st.info("Solo lectura · puedes explorar una copia temporal. Los cambios no se guardan en la nube.")
-if st.session_state.get("anterior")!=indice:
+if st.session_state.get("anterior")!=(indice,proyecto["v4"]["uid"]):
     for key in ["ultimo_informe_b2b","nicho_actual","top_fechas","sim_precio","sim_tags","idea_tags","idea_pvp","comp_sel_catalogo","comp_juego_extra","muestra_v3"]:
         st.session_state.pop(key,None)
     for key in list(st.session_state):
         if str(key).startswith(("accion4","simulador4","audit4","opciones6_","pregunta6_","fuentes6_","consulta6_","dias6_","ia6_","task_","contactos_","nichos_tags","sim_","mix_","FormSubmitter:proyecto_")):
             st.session_state.pop(key,None)
-    st.session_state["anterior"]=indice
-if b.button(tr("Buscar","Search"),key="find5",shortcut="Ctrl+K",icon=":material/search:",width="stretch"):
+    st.session_state["anterior"]=(indice,proyecto["v4"]["uid"])
+if b.button(tr("Buscar · Ctrl+K","Search · Ctrl+K"),key="find5",shortcut="Ctrl+K",icon=":material/search:",width="stretch"):
     buscar5()
 avanzado5=c.toggle(tr("Avanzado","Advanced"),key="advanced5",help=tr("Abre detalles y filtros por defecto.","Expand details and filters by default."))
 if d.button(tr("Modo guiado","Guided mode"),icon=":material/flag:",width="stretch"):
@@ -6477,14 +6643,19 @@ section[data-testid="stSidebar"] [class*=st-key-side4] button p{font:700 16px "C
 [data-testid="stTabs"] [role=tab]{padding:6px 8px;height:auto}
 [data-testid="stTabs"] [role=tab][aria-selected=true]{color:var(--accent-cyan)!important;border-bottom:2px solid currentColor}
 [data-baseweb=tab-highlight]{display:none}
-@media(max-width:740px){[data-testid="stTabs"] [role=tablist]{gap:4px}.crt-title-row{flex-wrap:wrap}}
+@media(max-width:740px){
+[data-testid="stTabs"] [role=tablist]{gap:4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+[data-testid="stTabs"] [role=tab]{flex-shrink:0;min-height:44px}
+[data-testid="stMain"] button p{white-space:normal;overflow-wrap:anywhere}
+[data-testid="stMain"] .stText{white-space:pre-wrap;overflow-wrap:anywhere}
+.crt-title-row{flex-wrap:wrap}}
 </style>""",unsafe_allow_html=True)
 with st.sidebar:
     if not DEMO:
         ultima_catalogo=pd.to_datetime(df_cat.ultima_actualizacion,utc=True,errors="coerce").max()
         if pd.isna(ultima_catalogo) or pd.Timestamp.now(tz="UTC")-ultima_catalogo>pd.Timedelta(days=2):
             st.warning("Catálogo sin actualización en las últimas 48 horas. Comprueba el proceso de precios y reseñas.")
-        st.caption("🟢 BigQuery · "+("🟡 Twitch configurado" if TWITCH_CLIENT_ID else "⚪ Twitch sin clave")+" · "+("🟡 IA configurada" if GEMINI_API_KEY else "⚪ IA sin clave")+" · Steam bajo demanda")
+        st.caption(("🟠 BigQuery · " if fallos60 else "🟢 BigQuery · ")+("🟡 Twitch configurado" if TWITCH_CLIENT_ID else "⚪ Twitch sin clave")+" · "+("🟡 IA configurada" if GEMINI_API_KEY else "⚪ IA sin clave")+" · Steam bajo demanda")
         with st.expander(tr("Comprobar conexiones","Check connections")):
             if GEMINI_API_KEY:
                 st.caption(f"IA · {PROVEEDOR} · {MODELO_IA}")
@@ -6518,19 +6689,20 @@ with st.sidebar:
 seccion=st.session_state.nav_modulo
 st.session_state.setdefault("favoritos",{})
 guia5()
-resumen_global_nichos = (
-    df_cat.explode("tags")
-    .rename(columns={"tags": "etiqueta"})
-    .groupby("etiqueta", as_index=False)
-    .agg(
-        juegos_publicados=("app_id", "nunique"),
-        valoracion_media=("porcentaje_positivas", "mean"),
-        precio_medio=("precio_eur", "mean"),
-        resenas_medias=("total_resenas", "mean"),
+if seccion==MODULOS_NAV[1]:
+    resumen_global_nichos = (
+        df_cat.explode("tags")
+        .rename(columns={"tags": "etiqueta"})
+        .groupby("etiqueta", as_index=False)
+        .agg(
+            juegos_publicados=("app_id", "nunique"),
+            valoracion_media=("porcentaje_positivas", "mean"),
+            precio_medio=("precio_eur", "mean"),
+            resenas_medias=("total_resenas", "mean"),
+        )
     )
-)
 
-pagos_global = df_cat[df_cat["precio_eur"] > 0]["precio_eur"]
+    pagos_global = df_cat[df_cat["precio_eur"] > 0]["precio_eur"]
 
 # ==========================================================
 # El menú y el encabezado usan la misma etiqueta traducida.
@@ -7614,260 +7786,267 @@ elif seccion == "4P // RADAR VIVO":
             competidores57(proyecto,historial57)
     else:
         enlace5(tabs4[0],11,1,"radar_alert5")
-        with tabs4[1]:
-            youtube4(proyecto)
+        if tabs4[1].open:
+            with tabs4[1]:
+                youtube4(proyecto)
         radar_v3()
 
-    if not tabs4[5].open and df_pulso.empty:
-        st.caption("El radar todavía no tiene registros. Consulta «Comprobar conexiones» para revisar la recogida de datos.")
+    if tabs4[0].open and df_pulso.empty:
+        st.caption(tr("Sin muestras disponibles. Revisa Comprobar conexiones o consulta Históricos.","No samples available. Check connections or open History."))
     elif not tabs4[5].open:
-        with tabs4[0]:
-            c1, c2, c3 = st.columns(3)
-            c1.metric(tr("Juegos monitorizados en vivo","Games tracked"), f"{df_pulso['app_id'].nunique():,}")
-            c2.metric(tr("Jugadores activos en Steam","Active Steam players"), f"{int(df_pulso['jugadores_steam'].sum()):,}")
-            c3.metric(tr("Espectadores en vivo en Twitch","Live Twitch viewers"), f"{int(df_pulso['espectadores_twitch'].sum()):,}")
+        if tabs4[0].open:
+            with tabs4[0]:
+                c1, c2, c3 = st.columns(3)
+                c1.metric(tr("Juegos monitorizados en vivo","Games tracked"), f"{df_pulso['app_id'].nunique():,}")
+                c2.metric(tr("Jugadores activos en Steam","Active Steam players"), f"{int(df_pulso['jugadores_steam'].sum()):,}")
+                c3.metric(tr("Espectadores en vivo en Twitch","Live Twitch viewers"), f"{int(df_pulso['espectadores_twitch'].sum()):,}")
 
-            st.write("")
-            df_pulso_plot = df_pulso[(df_pulso["jugadores_steam"] > 0) & (df_pulso["espectadores_twitch"] > 0)].copy()
+                st.write("")
+                df_pulso_plot = df_pulso[(df_pulso["jugadores_steam"] > 0) & (df_pulso["espectadores_twitch"] > 0)].copy()
 
-            fig_pulso = px.scatter(
-                df_pulso_plot if not df_pulso_plot.empty else df_pulso,
-                x="jugadores_steam",
-                y="espectadores_twitch",
-                size="canales_emitiendo_twitch",
-                color="canales_emitiendo_twitch",
-                color_continuous_scale=["#05D9E8", "#FF2A6D", "#FFD700"],
-                hover_name="nombre_juego",
-                log_x=True,
-                log_y=True,
-                labels={
-                    "jugadores_steam": "Jugadores activos en Steam (escala log)",
-                    "espectadores_twitch": "Espectadores en directo en Twitch (escala log)",
-                    "canales_emitiendo_twitch": "Canales activos",
-                },
-                height=430,
-            )
-
-            fig_pulso.add_annotation(
-                xref="paper",
-                yref="paper",
-                x=0.02,
-                y=0.96,
-                text="ALTO POTENCIAL EN DIRECTOS",
-                showarrow=False,
-                font=dict(size=12, color="#050714"),
-                bgcolor="#FFD700",
-                bordercolor="#050714",
-                borderpad=5,
-            )
-            fig_pulso.add_annotation(
-                xref="paper",
-                yref="paper",
-                x=0.98,
-                y=0.96,
-                text="BOSSES GLOBALES",
-                showarrow=False,
-                font=dict(size=12, color="#FFFFFF"),
-                bgcolor="#E11D62",
-                bordercolor="#050714",
-                borderpad=5,
-            )
-            fig_pulso.add_annotation(
-                xref="paper",
-                yref="paper",
-                x=0.98,
-                y=0.04,
-                text="TRACCIÓN ORGÁNICA STEAM",
-                showarrow=False,
-                font=dict(size=12, color="#050714"),
-                bgcolor="#05D9E8",
-                bordercolor="#050714",
-                borderpad=5,
-            )
-
-            st.plotly_chart(estilar_grafico(fig_pulso), width="stretch")
-
-            p_e1, p_e2 = st.columns(2)
-            p_e1.download_button(
-                label="Exportar foto actual Steam vs. Twitch (CSV)",
-                data=df_pulso[["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch", "fecha_hora"]]
-                .to_csv(index=False)
-                .encode("utf-8-sig"),
-                file_name="traccion_steam_twitch_vivo.csv",
-                mime="text/csv",
-                width="stretch",
-            )
-            informe_html_pulso = construir_informe_html_arcade(
-                titulo_proyecto="Radar Vivo Steam vs. Twitch",
-                kpis_dict={
-                    "Juegos monitorizados": f"{df_pulso['app_id'].nunique():,}",
-                    "Jugadores Steam": f"{int(df_pulso['jugadores_steam'].sum()):,}",
-                    "Espectadores Twitch": f"{int(df_pulso['espectadores_twitch'].sum()):,}",
-                    "Canales activos": f"{int(df_pulso['canales_emitiendo_twitch'].sum()):,}",
-                },
-                recomendaciones_txt=st.session_state.get(
-                    "diagnostico_pulso_ia",
-                    "Prioriza contactar con creadores activos en los títulos con alta audiencia en Twitch "
-                    "y menor densidad de jugadores simultáneos en Steam.",
-                ),
-                tabla_df=df_pulso[["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch"]].head(15),
-            )
-            p_e2.download_button(
-                label="📄 Descargar informe HTML / PDF",
-                data=informe_html_pulso.encode("utf-8"),
-                file_name="informe_radar_vivo_indiepulse.html",
-                mime="text/html",
-                help="Ábrelo en el navegador y pulsa Ctrl+P → Guardar como PDF",
-                width="stretch",
-            )
-
-            st.write("")
-            if st.button("🤖 ANALIZAR TRACCIÓN STEAM VS. TWITCH CON IA", width="stretch"):
-                top5_pulso = df_pulso.head(5)[
-                    ["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch"]
-                ].to_string(index=False)
-                fallback_p = (
-                    "Prioriza contactar con creadores activos en los títulos con alta audiencia en Twitch "
-                    "y menos jugadores simultáneos en Steam: suelen indicar un alto apetito de visualización en directo."
-                )
-                st.session_state["diagnostico_pulso_ia"] = generar_diagnostico_arcade_ia(
-                    "Radar vivo · Steam vs. Twitch",
-                    top5_pulso,
-                    fallback_texto=fallback_p,
-                )
-            if "diagnostico_pulso_ia" in st.session_state:
-                st.info(st.session_state["diagnostico_pulso_ia"])
-
-            st.divider()
-
-        with tabs4[3]:
-            st.subheader("BOSS LOG // Histórico Steam vs. Twitch")
-            h_c1, h_c2 = st.columns([1, 2.2])
-            dias_hist = h_c1.selectbox(
-                "Ventana temporal:",
-                options=[3, 7, 14, 30],
-                index=2,
-                format_func=lambda d: f"Últimos {d} días",
-            )
-        with tabs4[2]:
-            dias_mov = st.selectbox(tr("Mayores subidas // Comparar con","Movers // Compare with"), [1, 7], format_func=lambda d: "24 h" if d == 1 else "7 días")
-            historial = cargar_historico_pulso(max(dias_hist, dias_mov + 2))
-            df_hist = historial[pd.to_datetime(historial.franja_horaria, utc=True) >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=dias_hist)]
-            cambios = movimientos(historial, dias_mov)
-            st.caption("Última franja por juego frente a la más próxima al objetivo (±2 h para 24 h, ±12 h para 7 días). Sin base comparable se excluye el juego. Con base cero se omite el porcentaje. Revisa las fechas UTC y los ceros históricos de Twitch, que también pueden indicar falta de datos.")
-            if not cambios.empty:
-                viral=cambios[((cambios["Steam %"]>=100)&(cambios["Δ Steam"]>=50)&(100*cambios["Δ Steam"]>=50*cambios["Steam %"]))|
-                              ((cambios["Twitch %"]>=200)&(cambios["Δ Twitch"]>=60)&(100*cambios["Δ Twitch"]>=30*cambios["Twitch %"]))]
-                st.markdown("#### 🔥 HOT SIGNALS // Viral")
-                st.caption("Steam desde +100 % con base de 50 jugadores o Twitch desde +200 % con base de 30 espectadores.")
-                if not viral.empty:
-                    st.dataframe(viral,hide_index=True)
-                else:
-                    st.caption("Sin señales por encima del umbral.")
-            orden_mov = st.selectbox(tr("Ordenar subidas por","Sort movers by"), ["Δ Steam", "Δ Twitch", "Steam %", "Twitch %"])
-            if not cambios.empty:
-                cambios = cambios[cambios[orden_mov] > 0].nlargest(25, orden_mov)
-            if cambios.empty:
-                st.info("Sin subidas comparables en esta ventana.")
-            else:
-                st.dataframe(cambios, hide_index=True, width="stretch")
-                st.download_button("Descargar subidas", cambios.to_csv(index=False).encode("utf-8-sig"), "subidas.csv")
-
-        with tabs4[3]:
-            if df_hist.empty:
-                st.info("Aún no hay suficientes muestras históricas acumuladas en ese periodo.")
-            else:
-                resumen_puntos = (
-                    df_hist.groupby("nombre_juego", as_index=False)
-                    .agg(
-                        puntos=("franja_horaria", "nunique"),
-                        max_jugadores=("jugadores_steam", "max"),
-                    )
-                    .sort_values(by=["puntos", "max_jugadores"], ascending=[False, False])
-                )
-                juegos_hist_disp = sorted(df_hist["nombre_juego"].dropna().unique().tolist())
-                defaults_hist = resumen_puntos["nombre_juego"].dropna().head(3).tolist()
-                max_puntos_disp = int(resumen_puntos["puntos"].max()) if not resumen_puntos.empty else 1
-
-                juegos_hist_sel = h_c2.multiselect(
-                    "Juegos en la serie temporal (máx. 5):",
-                    options=juegos_hist_disp,
-                    default=defaults_hist,
-                    max_selections=5,
+                fig_pulso = px.scatter(
+                    df_pulso_plot if not df_pulso_plot.empty else df_pulso,
+                    x="jugadores_steam",
+                    y="espectadores_twitch",
+                    size="canales_emitiendo_twitch",
+                    color="canales_emitiendo_twitch",
+                    color_continuous_scale=["#05D9E8", "#FF2A6D", "#FFD700"],
+                    hover_name="nombre_juego",
+                    log_x=True,
+                    log_y=True,
+                    labels={
+                        "jugadores_steam": "Jugadores activos en Steam (escala log)",
+                        "espectadores_twitch": "Espectadores en directo en Twitch (escala log)",
+                        "canales_emitiendo_twitch": "Canales activos",
+                    },
+                    height=430,
                 )
 
-                if max_puntos_disp <= 1:
-                    st.caption("Solo existe 1 franja temporal registrada por ahora; se añadirán nuevas tomas automáticamente.")
+                fig_pulso.add_annotation(
+                    xref="paper",
+                    yref="paper",
+                    x=0.02,
+                    y=0.96,
+                    text="ALTO POTENCIAL EN DIRECTOS",
+                    showarrow=False,
+                    font=dict(size=12, color="#050714"),
+                    bgcolor="#FFD700",
+                    bordercolor="#050714",
+                    borderpad=5,
+                )
+                fig_pulso.add_annotation(
+                    xref="paper",
+                    yref="paper",
+                    x=0.98,
+                    y=0.96,
+                    text="BOSSES GLOBALES",
+                    showarrow=False,
+                    font=dict(size=12, color="#FFFFFF"),
+                    bgcolor="#E11D62",
+                    bordercolor="#050714",
+                    borderpad=5,
+                )
+                fig_pulso.add_annotation(
+                    xref="paper",
+                    yref="paper",
+                    x=0.98,
+                    y=0.04,
+                    text="TRACCIÓN ORGÁNICA STEAM",
+                    showarrow=False,
+                    font=dict(size=12, color="#050714"),
+                    bgcolor="#05D9E8",
+                    bordercolor="#050714",
+                    borderpad=5,
+                )
 
-                if juegos_hist_sel:
-                    df_hist_vista = df_hist[df_hist["nombre_juego"].isin(juegos_hist_sel)].copy()
-                    df_hist_vista["franja_horaria"] = pd.to_datetime(df_hist_vista["franja_horaria"])
-                    num_franjas_vista = df_hist_vista["franja_horaria"].nunique()
+                st.plotly_chart(estilar_grafico(fig_pulso), width="stretch")
 
-                    col_h1, col_h2 = st.columns(2, gap="large")
-
-                    with col_h1:
-                        st.markdown("#### Jugadores activos en Steam")
-                        fig_h_steam = px.line(
-                            df_hist_vista,
-                            x="franja_horaria",
-                            y="jugadores_steam",
-                            color="nombre_juego",
-                            markers=True,
-                            color_discrete_sequence=PALETA_ARCADE,
-                            labels={
-                                "franja_horaria": "Fecha / Hora (UTC)",
-                                "jugadores_steam": "Jugadores Steam",
-                                "nombre_juego": "Juego",
-                            },
-                            height=360,
-                        )
-                        if num_franjas_vista == 1:
-                            fig_h_steam.update_xaxes(tickformat="%d %b %H:%M")
-                        st.plotly_chart(estilar_grafico(fig_h_steam), width="stretch")
-
-                    with col_h2:
-                        st.markdown("#### Espectadores en directo en Twitch")
-                        fig_h_twitch = px.line(
-                            df_hist_vista,
-                            x="franja_horaria",
-                            y="espectadores_twitch",
-                            color="nombre_juego",
-                            markers=True,
-                            color_discrete_sequence=PALETA_ARCADE,
-                            labels={
-                                "franja_horaria": "Fecha / Hora (UTC)",
-                                "espectadores_twitch": "Espectadores Twitch",
-                                "nombre_juego": "Juego",
-                            },
-                            height=360,
-                        )
-                        if num_franjas_vista == 1:
-                            fig_h_twitch.update_xaxes(tickformat="%d %b %H:%M")
-                        st.plotly_chart(estilar_grafico(fig_h_twitch), width="stretch")
-
-                    st.download_button(
-                        label="Descargar serie histórica Steam & Twitch (CSV)",
-                        data=df_hist_vista.to_csv(index=False).encode("utf-8-sig"),
-                        file_name=f"historico_steam_twitch_{dias_hist}d.csv",
-                        mime="text/csv",
-                    )
-
-        with tabs4[0]:
-            with st.expander("High-Scores // Ranking en tiempo real", expanded=False):
-                st.dataframe(
-                    df_pulso[["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch", "fecha_hora"]],
+                p_e1, p_e2 = st.columns(2)
+                p_e1.download_button(
+                    label="Exportar foto actual Steam vs. Twitch (CSV)",
+                    data=df_pulso[["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch", "fecha_hora"]]
+                    .to_csv(index=False)
+                    .encode("utf-8-sig"),
+                    file_name="traccion_steam_twitch_vivo.csv",
+                    mime="text/csv",
                     width="stretch",
-                    hide_index=True,
                 )
-                opciones_salto_pulso = df_pulso["nombre_juego"].dropna().unique().tolist()
-                if opciones_salto_pulso:
-                    sp_c1, sp_c2 = st.columns([2.4, 1])
-                    juego_ir_p = sp_c1.selectbox("Analizar ficha completa en Benchmark", options=opciones_salto_pulso, key="sel_salto_pulso")
-                    sp_c2.button("↗ ABRIR BENCHMARK", key="btn_salto_pulso", on_click=saltar_a_benchmark, args=(juego_ir_p,))
-                    if st.button("Verificar categoría de Twitch"):
-                        st.caption(comprobar_categoria(juego_ir_p))
-                    boton_fijar(df_pulso.loc[df_pulso.nombre_juego == juego_ir_p, "app_id"].iloc[0], juego_ir_p, "radar")
+                informe_html_pulso = construir_informe_html_arcade(
+                    titulo_proyecto="Radar Vivo Steam vs. Twitch",
+                    kpis_dict={
+                        "Juegos monitorizados": f"{df_pulso['app_id'].nunique():,}",
+                        "Jugadores Steam": f"{int(df_pulso['jugadores_steam'].sum()):,}",
+                        "Espectadores Twitch": f"{int(df_pulso['espectadores_twitch'].sum()):,}",
+                        "Canales activos": f"{int(df_pulso['canales_emitiendo_twitch'].sum()):,}",
+                    },
+                    recomendaciones_txt=st.session_state.get(
+                        "diagnostico_pulso_ia",
+                        "Prioriza contactar con creadores activos en los títulos con alta audiencia en Twitch "
+                        "y menor densidad de jugadores simultáneos en Steam.",
+                    ),
+                    tabla_df=df_pulso[["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch"]].head(15),
+                )
+                p_e2.download_button(
+                    label="📄 Descargar informe HTML / PDF",
+                    data=informe_html_pulso.encode("utf-8"),
+                    file_name="informe_radar_vivo_indiepulse.html",
+                    mime="text/html",
+                    help="Ábrelo en el navegador y pulsa Ctrl+P → Guardar como PDF",
+                    width="stretch",
+                )
+
+                st.write("")
+                if st.button("🤖 ANALIZAR TRACCIÓN STEAM VS. TWITCH CON IA", width="stretch"):
+                    top5_pulso = df_pulso.head(5)[
+                        ["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch"]
+                    ].to_string(index=False)
+                    fallback_p = (
+                        "Prioriza contactar con creadores activos en los títulos con alta audiencia en Twitch "
+                        "y menos jugadores simultáneos en Steam: suelen indicar un alto apetito de visualización en directo."
+                    )
+                    st.session_state["diagnostico_pulso_ia"] = generar_diagnostico_arcade_ia(
+                        "Radar vivo · Steam vs. Twitch",
+                        top5_pulso,
+                        fallback_texto=fallback_p,
+                    )
+                if "diagnostico_pulso_ia" in st.session_state:
+                    st.info(st.session_state["diagnostico_pulso_ia"])
+
+                st.divider()
+
+        if tabs4[3].open:
+            with tabs4[3]:
+                st.subheader("BOSS LOG // Histórico Steam vs. Twitch")
+                h_c1, h_c2 = st.columns([1, 2.2])
+                dias_hist = h_c1.selectbox(
+                    "Ventana temporal:",
+                    options=[3, 7, 14, 30],
+                    index=2,
+                    format_func=lambda d: f"Últimos {d} días",
+                )
+        if tabs4[2].open:
+            with tabs4[2]:
+                dias_mov = st.selectbox(tr("Mayores subidas // Comparar con","Movers // Compare with"), [1, 7], format_func=lambda d: "24 h" if d == 1 else "7 días")
+                historial = historia60(dias_mov+2)
+                cambios = movimientos(historial, dias_mov)
+                st.caption("Última franja por juego frente a la más próxima al objetivo (±2 h para 24 h, ±12 h para 7 días). Sin base comparable se excluye el juego. Con base cero se omite el porcentaje. Revisa las fechas UTC y los ceros históricos de Twitch, que también pueden indicar falta de datos.")
+                if not cambios.empty:
+                    viral=cambios[((cambios["Steam %"]>=100)&(cambios["Δ Steam"]>=50)&(100*cambios["Δ Steam"]>=50*cambios["Steam %"]))|
+                                  ((cambios["Twitch %"]>=200)&(cambios["Δ Twitch"]>=60)&(100*cambios["Δ Twitch"]>=30*cambios["Twitch %"]))]
+                    st.markdown("#### 🔥 HOT SIGNALS // Viral")
+                    st.caption("Steam desde +100 % con base de 50 jugadores o Twitch desde +200 % con base de 30 espectadores.")
+                    if not viral.empty:
+                        st.dataframe(viral,hide_index=True)
+                    else:
+                        st.caption("Sin señales por encima del umbral.")
+                orden_mov = st.selectbox(tr("Ordenar subidas por","Sort movers by"), ["Δ Steam", "Δ Twitch", "Steam %", "Twitch %"])
+                if not cambios.empty:
+                    cambios = cambios[cambios[orden_mov] > 0].nlargest(25, orden_mov)
+                if cambios.empty:
+                    st.info("Sin subidas comparables en esta ventana.")
+                else:
+                    st.dataframe(cambios, hide_index=True, width="stretch")
+                    st.download_button("Descargar subidas", cambios.to_csv(index=False).encode("utf-8-sig"), "subidas.csv")
+
+        if tabs4[3].open:
+            with tabs4[3]:
+                historial=historia60(dias_hist)
+                df_hist=historial[pd.to_datetime(historial.franja_horaria,utc=True)>=pd.Timestamp.now(tz="UTC")-pd.Timedelta(days=dias_hist)]
+                if df_hist.empty:
+                    st.info("Aún no hay suficientes muestras históricas acumuladas en ese periodo.")
+                else:
+                    resumen_puntos = (
+                        df_hist.groupby("nombre_juego", as_index=False)
+                        .agg(
+                            puntos=("franja_horaria", "nunique"),
+                            max_jugadores=("jugadores_steam", "max"),
+                        )
+                        .sort_values(by=["puntos", "max_jugadores"], ascending=[False, False])
+                    )
+                    juegos_hist_disp = sorted(df_hist["nombre_juego"].dropna().unique().tolist())
+                    defaults_hist = resumen_puntos["nombre_juego"].dropna().head(3).tolist()
+                    max_puntos_disp = int(resumen_puntos["puntos"].max()) if not resumen_puntos.empty else 1
+
+                    juegos_hist_sel = h_c2.multiselect(
+                        "Juegos en la serie temporal (máx. 5):",
+                        options=juegos_hist_disp,
+                        default=defaults_hist,
+                        max_selections=5,
+                    )
+
+                    if max_puntos_disp <= 1:
+                        st.caption("Solo existe 1 franja temporal registrada por ahora; se añadirán nuevas tomas automáticamente.")
+
+                    if juegos_hist_sel:
+                        df_hist_vista = df_hist[df_hist["nombre_juego"].isin(juegos_hist_sel)].copy()
+                        df_hist_vista["franja_horaria"] = pd.to_datetime(df_hist_vista["franja_horaria"])
+                        num_franjas_vista = df_hist_vista["franja_horaria"].nunique()
+
+                        col_h1, col_h2 = st.columns(2, gap="large")
+
+                        with col_h1:
+                            st.markdown("#### Jugadores activos en Steam")
+                            fig_h_steam = px.line(
+                                df_hist_vista,
+                                x="franja_horaria",
+                                y="jugadores_steam",
+                                color="nombre_juego",
+                                markers=True,
+                                color_discrete_sequence=PALETA_ARCADE,
+                                labels={
+                                    "franja_horaria": "Fecha / Hora (UTC)",
+                                    "jugadores_steam": "Jugadores Steam",
+                                    "nombre_juego": "Juego",
+                                },
+                                height=360,
+                            )
+                            if num_franjas_vista == 1:
+                                fig_h_steam.update_xaxes(tickformat="%d %b %H:%M")
+                            st.plotly_chart(estilar_grafico(fig_h_steam), width="stretch")
+
+                        with col_h2:
+                            st.markdown("#### Espectadores en directo en Twitch")
+                            fig_h_twitch = px.line(
+                                df_hist_vista,
+                                x="franja_horaria",
+                                y="espectadores_twitch",
+                                color="nombre_juego",
+                                markers=True,
+                                color_discrete_sequence=PALETA_ARCADE,
+                                labels={
+                                    "franja_horaria": "Fecha / Hora (UTC)",
+                                    "espectadores_twitch": "Espectadores Twitch",
+                                    "nombre_juego": "Juego",
+                                },
+                                height=360,
+                            )
+                            if num_franjas_vista == 1:
+                                fig_h_twitch.update_xaxes(tickformat="%d %b %H:%M")
+                            st.plotly_chart(estilar_grafico(fig_h_twitch), width="stretch")
+
+                        st.download_button(
+                            label="Descargar serie histórica Steam & Twitch (CSV)",
+                            data=df_hist_vista.to_csv(index=False).encode("utf-8-sig"),
+                            file_name=f"historico_steam_twitch_{dias_hist}d.csv",
+                            mime="text/csv",
+                        )
+
+        if tabs4[0].open:
+            with tabs4[0]:
+                with st.expander("High-Scores // Ranking en tiempo real", expanded=False):
+                    st.dataframe(
+                        df_pulso[["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch", "fecha_hora"]],
+                        width="stretch",
+                        hide_index=True,
+                    )
+                    opciones_salto_pulso = df_pulso["nombre_juego"].dropna().unique().tolist()
+                    if opciones_salto_pulso:
+                        sp_c1, sp_c2 = st.columns([2.4, 1])
+                        juego_ir_p = sp_c1.selectbox("Analizar ficha completa en Benchmark", options=opciones_salto_pulso, key="sel_salto_pulso")
+                        sp_c2.button("↗ ABRIR BENCHMARK", key="btn_salto_pulso", on_click=saltar_a_benchmark, args=(juego_ir_p,))
+                        if st.button("Verificar categoría de Twitch"):
+                            st.caption(comprobar_categoria(juego_ir_p))
+                        boton_fijar(df_pulso.loc[df_pulso.nombre_juego == juego_ir_p, "app_id"].iloc[0], juego_ir_p, "radar")
 
 
 if persistir4() and st.session_state.get("ready4"):
