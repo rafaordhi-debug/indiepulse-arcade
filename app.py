@@ -1,4 +1,4 @@
-# INDIEPULSE V6.4. streamlit run app.py | python app.py --sync
+# INDIEPULSE V6.5. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -4202,6 +4202,234 @@ def historial56(p):
     enlace5(b,5,0,"ficha56",tr("Actualizar resultados","Update results"))
 
 
+def supuestos65(p):
+    base=dict(ventas=[3000,10000,30000],mezcla=[40,30,20,10],regional=85,iva=21,devoluciones=8,publisher=0)
+    if not p["planes"]:
+        return base,False
+    try:
+        plan=json.loads(p["planes"][-1])
+        if not isinstance(plan,dict) or plan["coste"]!=p["presupuesto"] or plan["pvp"]!=p["precio"]:
+            return base,False
+        if not all(type(plan[k])==int and 0<=plan[k]<=100 for k in ("iva","regional","devoluciones","publisher")) or not plan["regional"]:
+            return base,False
+        v,m=plan["ventas"],plan["mezcla"]
+        if not isinstance(v,list) or len(v)!=3 or not all(type(x)==int and 0<=x<=10**10 for x in v) or v!=sorted(v):
+            return base,False
+        if not isinstance(m,list) or len(m)!=4 or not all(type(x)==int and 0<=x<=100 for x in m) or sum(m)!=100:
+            return base,False
+        return {k:plan[k] for k in base},True
+    except (ValueError,TypeError,KeyError,RecursionError):
+        return base,False
+
+
+def flujo65(cfg,unidades,horizonte,objetivo_resultado=0):
+    """Importes en céntimos. Reparto acumulado para no perder redondeos por mes."""
+    from fractions import Fraction
+    if sum(cfg["mezcla"])!=100 or any(x<0 for x in cfg["mezcla"]):
+        raise ValueError("mix")
+    if any(not 0<=cfg[k]<=100 for k in ("regional","devoluciones","publisher","primero")):
+        raise ValueError("percentage")
+    espera=cfg["meses"]+cfg["retraso"]
+    demora=cfg["demora"]
+    if min(unidades,espera,demora,cfg["pvp"])<0 or horizonte<espera+12+demora:
+        raise ValueError("horizon")
+    factor=Fraction(sum(x*y for x,y in zip(cfg["mezcla"],[100,80,65,50])),10000)
+    neto=Fraction(str(cfg["pvp"]))*100*factor*Fraction(cfg["regional"],100)*Fraction(70,100+cfg["iva"])*Fraction(100-cfg["devoluciones"],100)
+    anticipo=100*cfg["anticipo"]
+    estudio=Fraction(100-cfg["publisher"],100)
+    personal=100*cfg["personas"]*cfg["salario"]
+    duracion=espera+cfg["continuidad"]
+    coste=100*(cfg["presupuesto"]+cfg["retraso"]*cfg["gasto"]+cfg["marketing"])+personal*duracion
+    def reparto(n):
+        return round(max(0,round(n*neto)-anticipo)*estudio)
+    def umbral(objetivo):
+        if objetivo<=anticipo:
+            return 0
+        if not neto or not estudio:
+            return None
+        hi=math.ceil((anticipo+(objetivo-anticipo)/estudio+2)/neto)+1
+        lo=0
+        while lo<hi:
+            mid=(lo+hi)//2
+            if anticipo+reparto(mid)>=objetivo:
+                hi=mid
+            else:
+                lo=mid+1
+        return lo
+    saldo=cfg["caja"]*100+anticipo
+    minimo=saldo
+    primero=None
+    tabla=[dict(mes=0,copias=0,cobros=anticipo/100,otros=0,gastos=0,saldo=saldo/100)]
+    vendidas=pagadas=0
+    ventas=[0]
+    for mes in range(1,horizonte+1):
+        t=mes-espera
+        fraccion=0 if t<=0 else min(1100,11*cfg["primero"]+(t-1)*(100-cfg["primero"]))
+        total=round(Fraction(unidades*fraccion,1100))
+        ventas.append(total)
+        devengado=reparto(ventas[max(0,mes-demora)])
+        cobro=devengado-pagadas
+        pagadas=devengado
+        gastos=100*cfg["gasto"]+(personal if mes<=duracion else 0)+(cfg["marketing"]*100 if t==1 else 0)
+        saldo+=cobro+100*cfg["ingreso"]-gastos
+        if saldo<0 and primero is None:
+            primero=mes
+        minimo=min(saldo,minimo)
+        tabla.append(dict(mes=mes,copias=total-vendidas,cobros=cobro/100,otros=cfg["ingreso"],gastos=gastos/100,saldo=saldo/100))
+        vendidas=total
+    return dict(coste=coste/100,resultado=(anticipo+pagadas-coste)/100,estudio=(anticipo+pagadas)/100,
+                saldo=saldo/100,primero=primero,necesidad=max(0,-minimo)/100,umbral=umbral(coste),
+                igualar=umbral(coste+round(objetivo_resultado*100)),
+                pendiente=max(0,anticipo-round(unidades*neto))/100,neto=float(neto/100),tabla=tabla)
+
+
+def comparar65(base,alternativa,ventas,cambio):
+    if len(ventas)!=3 or ventas!=sorted(ventas) or min(ventas)<0 or cambio< -100:
+        raise ValueError("sales")
+    horizonte=max(c["meses"]+c["retraso"]+12+c["demora"] for c in (base,alternativa))
+    pares=[]
+    for n in ventas:
+        actual=flujo65(base,n,horizonte)
+        simulado=flujo65(alternativa,round(n*(100+cambio)/100),horizonte,actual["resultado"])
+        pares.append((actual,simulado))
+    return pares
+
+
+def empresa65(p):
+    v=p["v4"]
+    plantilla,guardado=supuestos65(p)
+    uid=v["uid"]
+    import hashlib
+    sello=hashlib.sha256(serializar([plantilla,p["presupuesto"],p["precio"],v["cash"],v["burn"],v["inflow"],v["months"]]).encode()).hexdigest()[:12]
+    key="empresa65_"+uid+sello
+    def numero(col,k,es,en,valor,tope=10**10,desde=0):
+        return col.number_input(tr(es,en),desde,tope,int(valor),key=key+k)
+    st.markdown("#### "+tr("Simulador empresarial","Studio simulator"))
+    st.caption(tr("Compara dos planes sin modificar tu proyecto. El horizonte incluye la espera, doce meses de ventas y el último cobro.",
+                  "Compare two plans without editing your project. The horizon covers development, twelve months of sales and the final payment."))
+    if not p["confirmado"] or not guardado:
+        st.info(tr("Revisa los supuestos. La ficha es provisional o no hay una simulación compatible. Los valores de ejemplo no son una previsión.",
+                   "Check assumptions. The project is provisional or there is no matching simulation. Example values are not a forecast."))
+    else:
+        st.caption(tr("Ventas, descuentos y condiciones iniciales de la última simulación compatible de Benchmark.",
+                      "Sales, discounts and initial terms from the last matching Benchmark simulation."))
+    base={k:x for k,x in plantilla.items() if k!="ventas"}
+    base.update(pvp=p["precio"],presupuesto=p["presupuesto"],caja=v["cash"],gasto=v["burn"],ingreso=v["inflow"],
+                meses=v["months"],personas=0,salario=0,continuidad=0,marketing=0,retraso=0,anticipo=0)
+    with st.expander(tr("Plan base y calendario de cobros","Baseline and payout timing"),expanded=not guardado):
+        a,b,c=st.columns(3)
+        base["presupuesto"]=numero(a,"cost","Coste total del proyecto €","Total project cost €",base["presupuesto"])
+        base["pvp"]=b.number_input(tr("PVP base €","Base price €"),0.,1e10,float(p["precio"]),step=.5,key=key+"pvp")
+        base["meses"]=numero(c,"mes","Meses completos antes del estreno","Full months before release",base["meses"],120)
+        base["caja"]=numero(a,"cash","Caja disponible €","Cash available €",base["caja"])
+        base["gasto"]=numero(b,"burn","Gastos mensuales €","Monthly expenses €",base["gasto"])
+        base["ingreso"]=numero(c,"in","Otros ingresos mensuales €","Other monthly income €",base["ingreso"])
+        st.caption(tr("Introduce el gasto mensual del estudio y excluye las ventas simuladas de otros ingresos. El coste total ya incluye los costes previstos del proyecto, también los pagados.",
+                      "Use studio monthly expenses and exclude simulated game sales from other income. Total project cost includes planned costs and amounts already paid."))
+        ventas=[numero(col,"n"+str(i),es,en,n) for i,(col,es,en,n) in enumerate(zip(st.columns(3),
+            ["Compras mínimas","Compras centrales","Compras máximas"],["Low sales","Central sales","High sales"],plantilla["ventas"]))]
+        base["primero"]=numero(a,"first","Ventas en el primer mes %","First month sales %",35,100)
+        base["demora"]=numero(b,"lag","Meses hasta cobrar","Payout lag in months",1,6)
+        base["publisher"]=numero(c,"pub","Publisher base %","Base publisher %",base["publisher"],100)
+        st.caption(tr("Ventas antes de devoluciones. El resto se reparte entre los once meses siguientes. La espera procede de Presupuesto y no cambia la fecha del calendario.",
+                      "Sales before refunds. Remaining sales are spread over eleven months. Lead time comes from Budget and does not change the calendar."))
+    with st.expander(tr("Descuentos, región e impuestos","Discounts, region and taxes")):
+        base["mezcla"]=[numero(col,"mix"+str(i),label,label,n,100) for i,(col,label,n) in enumerate(zip(st.columns(4),
+            ["100 % PVP","−20 %","−35 %","−50 %"],base["mezcla"]))]
+        a,b,c=st.columns(3)
+        base["regional"]=numero(a,"reg","Factor regional %","Regional factor %",base["regional"],100,1)
+        base["iva"]=numero(b,"tax","IVA medio %","Average VAT %",base["iva"],100)
+        base["devoluciones"]=numero(c,"ref","Devoluciones %","Refunds %",base["devoluciones"],100)
+        st.caption(tr("La mezcla debe sumar 100 %. Se descuenta una comisión de tienda del 30 % en ambos planes.",
+                      "Mix must total 100%. Both plans assume a 30% storefront fee."))
+    alt=base.copy()
+    st.markdown("**"+tr("Alternativa","Alternative")+"**")
+    a,b,c=st.columns(3)
+    alt["pvp"]=a.number_input(tr("Nuevo PVP €","New price €"),0.,1e10,float(base["pvp"]),step=.5,key=key+"newprice")
+    alt["retraso"]=numero(b,"delay","Meses de retraso","Delay in months",0,36)
+    alt["marketing"]=numero(c,"marketing","Marketing extra al lanzar €","Extra launch marketing €",0)
+    alt["personas"]=numero(a,"team","Nuevas contrataciones","New hires",0,1000)
+    alt["salario"]=numero(b,"salary","Coste mensual por persona €","Monthly cost per hire €",2500)
+    alt["continuidad"]=numero(c,"stay","Meses de contrato tras el estreno","Contract months after launch",0,12)
+    cambio=numero(a,"change","Cambio supuesto en ventas %","Assumed sales change %",0,1000,-100)
+    alt["anticipo"]=numero(b,"advance","Anticipo del publisher €","Publisher advance €",0)
+    alt["publisher"]=numero(c,"share","Publisher alternativo %","Alternative publisher %",base["publisher"],100)
+    st.caption(tr("Las contrataciones empiezan hoy. El retraso añade el gasto mensual al presupuesto. Cambiar precio o marketing no cambia las ventas automáticamente. El anticipo entra hoy y el publisher recupera el 100 % del neto hasta cubrirlo. Después se aplica su porcentaje al excedente. El anticipo pendiente no se devuelve en este modelo.",
+                  "New hires start today. Delays add monthly expenses to the budget. Price and marketing do not automatically change units. An upfront advance is recouped from 100% of net revenue before splitting the remainder. Unrecouped amounts are not repayable in this model."))
+    if sum(base["mezcla"])!=100 or ventas!=sorted(ventas):
+        st.warning(tr("Revisa la mezcla de descuentos (100 %) y ordena las ventas de menor a mayor.",
+                      "Check the discount mix (100%) and sort sales from lowest to highest."))
+        return
+    if alt["personas"] and (not alt["salario"] or not (alt["meses"]+alt["retraso"]+alt["continuidad"])):
+        st.warning(tr("Indica un coste y al menos un mes de contrato para las nuevas contrataciones.","Enter a cost and at least one contract month for new hires."))
+        return
+    if not base["presupuesto"]:
+        st.warning(tr("Presupuesto a cero. Introduce el coste completo para interpretar el resultado.", "Budget is zero. Enter full costs to interpret the result."))
+    if not base["gasto"]:
+        st.warning(tr("Gasto mensual a cero. La caja y el coste del retraso pueden ser demasiado optimistas.",
+                      "Monthly spending is zero. Cash and delay costs may be overly optimistic."))
+    if not base["pvp"] or not alt["pvp"]:
+        st.caption(tr("Un PVP cero genera cero ingresos por copias. No se incluyen compras dentro del juego.","A zero price yields no copy revenue. In-game purchases are excluded."))
+    pares=comparar65(base,alt,ventas,cambio)
+    nombres=tr(["Pesimista","Central","Optimista"],["Low","Central","High"])
+    planes=tr(["Base","Alternativa"],["Baseline","Alternative"])
+    k=st.radio(tr("Escenario para el gráfico","Chart scenario"),[0,1,2],index=1,format_func=nombres.__getitem__,horizontal=True,key=key+"scenario")
+    inicial,nuevo=pares[k]
+    a,b,c=st.columns(3)
+    for col,campo,es,en in [(a,"resultado","Resultado del proyecto","Project result"),(b,"saldo","Caja final","Ending cash"),(c,"necesidad","Financiación mínima extra","Minimum extra funding")]:
+        col.metric(tr(es,en),f"{nuevo[campo]:,.2f} €",f"{nuevo[campo]-inicial[campo]:+,.2f} €",delta_color="inverse" if campo=="necesidad" else "normal")
+    st.caption(tr("Alternativa y diferencia frente a la base. El resultado resta el presupuesto total. La caja solo refleja movimientos futuros, sin volver a restar el presupuesto.",
+                  "Alternative and difference from baseline. Project result deducts total budget. Cash tracks future flows without deducting the budget again."))
+    objetivo=nuevo["igualar"]
+    previstas=sum(r["copias"] for r in nuevo["tabla"])
+    if objetivo is None:
+        st.info(tr("Con este reparto y precio, vender más copias no basta para igualar el resultado base.",
+                   "At this price and revenue split, more sales cannot match baseline results."))
+    else:
+        faltan=max(0,objetivo-previstas)
+        st.info(tr(f"Para igualar el resultado base de {inicial['resultado']:,.2f} € necesitas {objetivo:,} compras en la alternativa. Has previsto {previstas:,}. Faltan {faltan:,}.",
+                   f"Matching the baseline result of €{inicial['resultado']:,.2f} takes {objetivo:,} alternative purchases. You expect {previstas:,}. Shortfall {faltan:,}."))
+    if nuevo["primero"] is not None:
+        st.warning(tr(f"Primer cierre negativo en el mes {nuevo['primero']}. Faltarían hasta {nuevo['necesidad']:,.2f} € para cubrir todos los cierres.",
+                      f"First negative closing balance in month {nuevo['primero']}. Up to €{nuevo['necesidad']:,.2f} needed to avoid any negative close."))
+    curva=pd.DataFrame({nombre:[r["saldo"] for r in escenario["tabla"]] for nombre,escenario in zip(planes,pares[k])})
+    eje=tr("Mes","Month")
+    curva[eje]=range(len(curva))
+    fig=px.line(curva,x=eje,y=planes,height=280,color_discrete_sequence=PALETA_ARCADE,labels={"value":tr("Caja €","Cash €"),"variable":tr("Plan","Plan")})
+    fig.add_hline(y=0,line_color="#FF2A6D",line_dash="dot")
+    fig.add_vline(x=alt["meses"]+alt["retraso"]+1,line_color="#FFD700",line_dash="dot")
+    st.plotly_chart(estilar_grafico(fig),width="stretch",key=key+"cashplot")
+    st.caption(tr("Amarillo · primer mes de ventas de la alternativa. Rojo · saldo cero. Mes 0 · hoy. Solo se miden saldos al cierre de mes.",
+                  "Yellow · first sales month for alternative. Red · zero cash. Month 0 · today. Only closing balances are measured."))
+    resumen=[]
+    detalle=[]
+    for nombre,par in zip(nombres,pares):
+        for plan,r in zip(planes,par):
+            resumen.append([nombre,plan,sum(m["copias"] for m in r["tabla"]),r["coste"],r["estudio"],r["resultado"],r["saldo"],r["necesidad"],r["primero"],r["umbral"],r["pendiente"],r["igualar"] if r is par[1] else None])
+            detalle.extend([[nombre,plan,*m.values()] for m in r["tabla"]])
+    tabla=pd.DataFrame(resumen,columns=tr(["Escenario","Plan","Copias","Coste €","Cobros €","Resultado €","Caja final €","Falta €","Mes negativo","Umbral copias","Pendiente publisher €","Compras para igualar base"],
+        ["Scenario","Plan","Copies","Cost €","Receipts €","Result €","Ending cash €","Gap €","Negative month","Break-even copies","Unrecouped €","Sales to match base"]))
+    st.dataframe(tabla,hide_index=True,width="stretch")
+    st.caption(tr("Umbral vacío si las ventas no permiten recuperar el coste. Mes negativo vacío si ningún cierre baja de cero. El saldo pendiente del anticipo indica cuánto queda por recuperar al publisher.",
+                  "Blank break-even means sales cannot recover costs. Blank negative month means cash never closes below zero. Unrecouped balance belongs to the publisher."))
+    mensual=pd.DataFrame(detalle,columns=tr(["Escenario","Plan","Mes","Compras","Cobros €","Otros ingresos €","Pagos €","Caja €"],
+        ["Scenario","Plan","Month","Purchases","Receipts €","Other income €","Payments €","Cash €"]))
+    with st.expander(tr("Movimientos mensuales","Monthly cash flows")):
+        st.dataframe(mensual[mensual.iloc[:,0]==nombres[k]],hide_index=True,width="stretch")
+    informe="\n".join([tr("Simulación empresarial","Studio simulation")+" · "+p["nombre"]+" · "+str(date.today()),
+        tr("Hipótesis, sin cambios en el proyecto. El anticipo se recupera antes del reparto. Ventas del primer año.",
+           "Scenario only. Advance recouped before revenue split. First-year sales."),tabla.to_string(index=False),
+        serializar(dict(base=base,alternativa=alt,ventas=ventas,cambio_pct=cambio))])
+    a,b,c=st.columns(3)
+    lectura=st.session_state.get("roles4",{}).get(uid)=="read"
+    if a.button(tr("Guardar en Informes","Save to Reports"),key=key+"save",disabled=lectura or informe in p["informes"]) and not lectura:
+        if informe not in p["informes"]:
+            p["informes"].append(informe)
+        st.success(tr("Simulación guardada en Informes.","Simulation saved to Reports."))
+    b.download_button(tr("CSV de escenarios","Scenario CSV"),tabla.to_csv(index=False,sep=";").encode("utf-8-sig"),"escenarios.csv","text/csv",key=key+"csv")
+    c.download_button(tr("CSV mensual","Monthly CSV"),mensual.to_csv(index=False,sep=";").encode("utf-8-sig"),"caja_mensual.csv","text/csv",key=key+"monthly")
+
+
 def studio():
     p=proyecto
     ficha,tesoro,sim,wishes,pr,checklist,decisiones,files=tabs5(5)
@@ -4218,7 +4446,9 @@ def studio():
         ruta()
     with sim:
         st.metric(tr("Presupuesto","Budget"),f"{p['presupuesto']:,.0f} €")
-        enlace5(st,1,4,"studio5",tr("Simular ventas","Simulate sales"),True)
+        enlace5(st,1,4,"studio5",tr("Abrir simulador de Benchmark","Open Benchmark simulator"))
+        if sim.open:
+            empresa65(p)
     with ficha:
         enlace5(st,1,3,"audit58studio",tr("Revisar ficha de Steam","Review Steam page"))
         st.button(tr("Abrir el Copiloto de este proyecto","Open project Copilot"),on_click=ir,args=("6P // AI COPILOT",),key="ir6p")
@@ -6810,7 +7040,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
+    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,2):"simulador empresarial contratacion retraso marketing publisher anticipo flujo caja escenarios personal runway studio simulator cash flow",(5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
     opciones=list(dict.fromkeys(buscar60(q,sinonimos)))
     if not q:
         st.caption(tr("Fija tus herramientas en Inicio → Personalizar inicio. Busca también por AppID.",
@@ -7278,7 +7508,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 6.4</div>
+            <div class="crt-insert-coin">VERSION 6.5</div>
         </div>
 
     </div>
