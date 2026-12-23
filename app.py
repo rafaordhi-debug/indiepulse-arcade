@@ -1,4 +1,4 @@
-# INDIEPULSE V6.3. streamlit run app.py | python app.py --sync
+# INDIEPULSE V6.4. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -915,6 +915,7 @@ def muestras():
 def ejemplo_tabla(nombre,cat):
     fechas=pd.date_range(end=pd.Timestamp.now().normalize(),periods=35)
     if nombre=="historico_nichos":
+        fechas=pd.date_range(end=pd.Timestamp.now(tz="UTC").normalize().tz_localize(None),periods=100)
         return pd.DataFrame([(d,t,6,100+i*(1+j)) for i,d in enumerate(fechas) for j,t in enumerate(["Cozy","Horror","Puzzle","RPG"])],columns=["dia","etiqueta","juegos","jugadores"])
     if nombre=="historico_streamers":
         return pd.DataFrame([(d,"demo_"+str(j),1+(i+j)%12,50+i*j,"ES",True,.12) for i,d in enumerate(fechas) for j in range(1,6)],columns="dia login app_id espectadores idioma indie cuota".split())
@@ -2975,13 +2976,13 @@ def hablar(tarea,contexto):
 
 
 @st.cache_data(ttl=900)
-def serie_bq(tabla,aid=None,ampliada=False):
+def serie_bq(tabla,aid=None,ampliada=False,detector90=False):
     if DEMO:
         df=ejemplo_tabla(tabla,df_cat)
         return df if aid is None else df[df.app_id==aid].copy()
     from google.api_core.exceptions import NotFound
     limites={"historico_precios":180,"historico_nichos":410 if ampliada else 45,"alertas_mercado":7,"historico_streamers":30,"historico_lanzamientos":30}
-    dias=limites[tabla]
+    dias=97 if tabla=="historico_nichos" and detector90 else limites[tabla]
     filtro="" if aid is None else f" AND app_id={int(aid)}"
     try:
         df=bq_client.query(f"SELECT * FROM `{PROJECT_ID}.{DATASET}.{tabla}` WHERE dia >= DATE_SUB(CURRENT_DATE(),INTERVAL {dias} DAY){filtro} ORDER BY dia").to_dataframe()
@@ -3246,12 +3247,230 @@ def nichos_v3():
             if st.button("Guardar cruce en el proyecto",disabled=len(par)!=2,help="Elige dos etiquetas unidas por × en Abrir un nicho o cruce."):
                 guardar_par41(par,grupo)
 
+def ventanas64(hist,hoy,dias):
+    """Dos semanas de observaciones diarias cerradas en UTC, sin interpolar."""
+    if dias not in (30,90) or hist.empty or not {"dia","etiqueta","juegos","jugadores"}<=set(hist):
+        return {}
+    h=hist[["dia","etiqueta","juegos","jugadores"]].copy()
+    h["dia"]=pd.to_datetime(h.dia,errors="coerce",utc=True).dt.normalize()
+    edad=(pd.Timestamp(hoy,tz="UTC")-h.dia).dt.days
+    h=h[edad.between(1,7)|edad.between(dias+1,dias+7)].copy()
+    h["base"]=h.dia<pd.Timestamp(hoy,tz="UTC")-pd.Timedelta(days=7)
+    for k in ("juegos","jugadores"):
+        h[k]=pd.to_numeric(h[k],errors="coerce").astype(float)
+    h=h[np.isfinite(h.juegos)&np.isfinite(h.jugadores)&h.juegos.ge(1)&h.jugadores.ge(0)]
+    h=h.dropna().drop_duplicates(["etiqueta","dia"],keep="last")
+    h["por_juego"]=h.jugadores/h.juegos
+    pares={}
+    g=h.groupby(["etiqueta","base"]).agg(n=("dia","size"),usuarios=("jugadores","median"),
+        titulos=("juegos","median"),ratio=("por_juego","median"),ultima=("dia","max"))
+    for tag in g.index.get_level_values(0).unique():
+        if (tag,True) not in g.index or (tag,False) not in g.index:
+            continue
+        a,b=g.loc[(tag,True)],g.loc[(tag,False)]
+        if min(a.n,b.n)<5 or min(a.titulos,b.titulos)<5 or a.usuarios<20 or a.ratio<=0:
+            continue
+        pares[tag]=dict(base=float(a.usuarios),actual=float(b.usuarios),crece=100*(b.usuarios/a.usuarios-1),
+            oferta=100*(b.titulos/a.titulos-1),intensidad=100*(b.ratio/a.ratio-1),
+            cobertura=f"{int(a.n)}/7 → {int(b.n)}/7",ultima=str(b.ultima.date()))
+    return pares
+
+
+def oportunidades64(hist,cat,cal,hoy,dias,minimo,maximo,crecimiento,etiquetas):
+    pares=ventanas64(hist,hoy,dias)
+    if not pares or cat.empty:
+        return [],{}
+    mercado=solo_juegos(cat[["nombre","app_id","precio_eur","total_resenas","tags"]],"nombre").explode("tags")
+    mercado=mercado[mercado.tags.isin(pares)].drop_duplicates(["tags","app_id"])
+    lanz={}
+    if not cal.empty and {"fecha_prevista","tags","app_id"}<=set(cal):
+        fechas=pd.to_datetime(cal.fecha_prevista,errors="coerce",utc=True).dt.normalize()
+        inicio=pd.Timestamp(hoy,tz="UTC")
+        zona=cal[fechas.between(inicio,inicio+pd.Timedelta(days=29))]
+        if fechas.notna().any():
+            lanz=zona.explode("tags").groupby("tags").app_id.nunique().to_dict()
+            lanz={k:int(lanz.get(k,0)) for k in pares}
+    filas=[]
+    grupos={}
+    for tag,g in mercado.groupby("tags"):
+        x=pares[tag]
+        if len(g)<5 or len(g)>maximo:
+            continue
+        med=g.total_resenas.median()
+        if pd.isna(med) or med<minimo or x["crece"]+1e-9<crecimiento:
+            continue
+        precio=g.loc[g.precio_eur.gt(0)&np.isfinite(g.precio_eur),"precio_eur"]
+        rango="—"
+        if len(precio)>=5:
+            q1,q3=precio.quantile([.25,.75])
+            rango=f"{q1:.2f}–{q3:.2f} €"
+        total=g.total_resenas.sum()
+        lider=100*g.total_resenas.max()/total if total>0 else None
+        # Un catálogo menguante puede inflar la actividad por título.
+        valida=(x["crece"]>0 and x["crece"]>x["oferta"] and x["intensidad"]>0 and
+                x["oferta"]>=-10 and lider is not None and lider<60 and med>0)
+        filas.append(dict(**x,tag=tag,afin=tag in etiquetas,juegos=len(g),mediana=float(med),
+                          rango=rango,lider=lider,estrenos=lanz.get(tag),valida=valida))
+        grupos[tag]=g[["app_id","nombre","total_resenas"]].nlargest(30,"total_resenas")
+    filas.sort(key=lambda r:(not r["valida"],-r["intensidad"],-r["mediana"],r["tag"]))
+    return filas,grupos
+
+
+def peticiones64(muestras):
+    temas={
+        "Co-op":r"\b(?:co[ -]?op|multiplayer|cooperativo|multijugador)\b",
+        tr("Mandos","Controllers"):r"\b(?:gamepad|controller|mando)s?\b",
+        tr("Guardado","Saving"):r"\b(?:autosave|cloud saves?|save system|guardado|autoguardado)\b",
+        tr("Accesibilidad","Accessibility"):r"accessib|accesib|colorblind|subtitles|subt[ií]tulos",
+        tr("Rendimiento","Performance"):r"optimi[sz]|performance|rendimiento|\bfps\b",
+        tr("Idiomas","Languages"):r"translation|locali[sz]|idioma|español|spanish",
+        tr("Contenido final","Endgame"):r"end[ -]?game|contenido final"}
+    deseo=r"\b(?:wish|please|needs?|missing|lacks?|should|add|would like|falta[n]?|ojalá|debería[n]?|quiero|gustaría)\b|añad|necesit"
+    filas=[]
+    for tema,pat in temas.items():
+        por_juego={}
+        for aid,datos in muestras.items():
+            n=0
+            for _,texto in datos:
+                frases=re.split(r"[.!?;\n]+",texto)
+                if any(re.search(pat,f,re.I) and re.search(deseo,f,re.I) and
+                       not re.search(r"\b(?:don.t need|no need|no hace falta|no quiero|no necesita)\b",f,re.I) for f in frases):
+                    n+=1
+            if n:
+                por_juego[aid]=n
+        if por_juego:
+            filas.append((tema,len(por_juego),sum(por_juego.values()),por_juego))
+    return sorted(filas,key=lambda r:(-r[1],-r[2],r[0]))
+
+
+def validar64(p,tag,g):
+    uid=p["v4"]["uid"]
+    nombres={int(r.app_id):str(r.nombre) for r in g.head(30).itertuples()}
+    elegidos=st.multiselect(tr("Contrastar peticiones en Steam","Check requests on Steam"),list(nombres),
+       default=list(nombres)[:3],max_selections=3,format_func=nombres.get,key=f"sel64_{uid}_{tag}")
+    st.caption(tr("Elige dos o tres de los 30 títulos con más reseñas. Solo se consulta Steam al pulsar el botón. Hasta 100 textos por título. Análisis local de frases en español e inglés.",
+                  "Pick two or three of the top 30 reviewed titles. Steam is queried only on click. Up to 100 texts per game. Local Spanish and English phrase matching."))
+    firma=(uid,tag,tuple(elegidos),DEMO,st.session_state.get("locale"),datetime.now(timezone.utc).date())
+    if st.button(tr("Buscar peticiones comunes","Find shared requests"),disabled=len(elegidos)<2,key="pet64_"+uid):
+        muestras={}
+        errores=[]
+        with st.spinner(tr("Leyendo muestras…","Reading samples…")):
+            for aid in elegidos:
+                try:
+                    datos=muestra_reviews(aid,"all")
+                    if DEMO:
+                        datos=datos+[(False,"Falta soporte para mando." if aid%2 else "Please add controller support.")]
+                    if datos:
+                        muestras[aid]=datos
+                    else:
+                        errores.append(nombres[aid]+tr(" · Sin textos"," · No texts"))
+                except Exception as exc:
+                    errores.append(nombres[aid]+" · "+diagnostico_resenas(exc))
+        st.session_state["muestras64"]=(firma,peticiones64(muestras),{k:len(v) for k,v in muestras.items()},errores,datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+    guardado=st.session_state.get("muestras64")
+    if not guardado or guardado[0]!=firma:
+        return []
+    _,temas,tamanos,errores,fecha=guardado
+    for error in errores:
+        st.warning(error)
+    datos=[fecha+" · "+("DEMO" if DEMO else "Steam")," / ".join(f"{nombres[i]} ({n})" for i,n in tamanos.items())]
+    st.text("\n".join(datos))
+    comunes=[t for t in temas if t[1]>=2]
+    if not comunes:
+        msg=tr("Sin peticiones compartidas detectadas en al menos dos juegos. La muestra puede ser insuficiente.",
+               "No requests detected across two or more games. The sample may be insufficient.")
+        st.caption(msg)
+        return datos+errores+[msg]
+    for tema,n,total,conteos in comunes:
+        linea=f"{tema} · {total}/{sum(tamanos.values())} · "+" / ".join(f"{nombres[i]} {v}/{tamanos[i]}" for i,v in conteos.items())
+        st.text(linea)
+        datos.append(linea)
+    aviso=tr("Hipótesis por palabras clave. Revisa los textos en Benchmark y prueba la petición más repetida con jugadores antes de ampliar el alcance.",
+             "Keyword hypotheses. Read reviews in Benchmark and test the most repeated request with players before expanding scope.")
+    st.caption(aviso)
+    return datos+errores+[aviso]
+
+
+def detector64(p,hist,hoy,dias):
+    uid=p["v4"]["uid"]
+    a,b,c=st.columns(3)
+    minimo=a.number_input(tr("Mediana mínima de reseñas","Minimum median reviews"),0,10000000,100,key="med64_"+uid)
+    limite=b.number_input(tr("Máximo de juegos del nicho","Maximum niche size"),5,10000000,500,key="max64_"+uid)
+    umbral=c.number_input(tr("Crecimiento mínimo (%)","Minimum growth (%)"),0,10000,10,key="crece64_"+uid)
+    afin=st.checkbox(tr("Solo etiquetas de mi proyecto","Only my project tags"),key="afin64_"+uid)
+    filas,grupos=oportunidades64(hist,df_cat,df_cal,hoy,dias,minimo,limite,umbral,p["etiquetas"])
+    if afin:
+        filas=[r for r in filas if r["afin"]]
+    if not filas:
+        if not ventanas64(hist,hoy,dias):
+            st.info(tr(f"Sin pares de semanas comparables. Comprueba histórico y cobertura de los últimos {dias+7} días en historico_nichos.",
+                       f"No comparable weeks. Check the last {dias+7} days in historico_nichos."))
+            return
+        st.info(tr("Sin resultados con esos filtros. Comprueba las etiquetas y la cobertura antes de reducir los mínimos. Se necesitan cinco días por semana, cinco títulos y 20 jugadores de partida.",
+                   "No matches. Check tags and coverage before lowering the thresholds. Requires five days per week, five titles and 20 starting players."))
+        return
+    def estado(r):
+        return tr("Investigar","Investigate") if r["valida"] else tr("Con cautela","Caution")
+    tabla=pd.DataFrame([{tr("Nicho","Niche"):r["tag"],tr("Señal","Signal"):estado(r),
+        tr("Jugadores Δ %","Players Δ %"):r["crece"],tr("Catálogo Δ %","Catalog Δ %"):r["oferta"],
+        tr("Jugadores/juego Δ %","Players/game Δ %"):r["intensidad"],tr("Juegos","Games"):r["juegos"],
+        tr("Mediana reseñas","Median reviews"):r["mediana"],"P25–P75":r["rango"],
+        tr("Líder % reseñas","Leader review %"):r["lider"],tr("Estrenos 30 d","Releases 30d"):r["estrenos"],
+        tr("Días","Days"):r["cobertura"]} for r in filas]).round(1)
+    st.dataframe(tabla,hide_index=True,width="stretch",height=min(350,40+36*len(tabla)))
+    st.caption(tr("Investigar exige que la actividad crezca más que el catálogo, suban los jugadores por título, el catálogo no pierda más del 10 % y el líder concentre menos del 60 % de las reseñas. Los estrenos son coincidencias registradas en los próximos 30 días. Un cero no garantiza una ventana libre.",
+                  "Investigate requires activity outpacing catalog growth, rising players per title, catalog shrinkage of at most 10% and a leader below 60% of reviews. Releases count recorded matches over the next 30 days. Zero does not guarantee a free window."))
+    mapa={r["tag"]:r for r in filas}
+    tag=st.selectbox(tr("Examinar oportunidad","Inspect opportunity"),list(mapa),key=f"tag64_{uid}_{dias}")
+    r=mapa[tag]
+    titulo=tr("Oportunidad","Opportunity")+f" · {tag} · {p['nombre']} · {hoy} · "+("DEMO" if DEMO else "BigQuery")
+    fechas=lambda d:f"{hoy-timedelta(days=d+7)} – {hoy-timedelta(days=d+1)}"
+    resumen=[titulo,estado(r)+f" · {fechas(dias)} → {fechas(0)} UTC · "+r["cobertura"],
+        tr("Jugadores","Players")+f" · {r['base']:,.1f} → {r['actual']:,.1f} ({r['crece']:+.1f} %) · "+
+        tr("Catálogo","Catalog")+f" {r['oferta']:+.1f} % · "+tr("Por título","Per title")+f" {r['intensidad']:+.1f} %",
+        tr("Juegos","Games")+f" · {r['juegos']} · "+tr("Mediana de reseñas","Median reviews")+f" {r['mediana']:,.1f} · P25–P75 {r['rango']}"]
+    if r["lider"] is not None:
+        resumen.append(tr("Reseñas del líder","Leader review share")+f" · {r['lider']:.1f} %")
+    if r["estrenos"] is not None:
+        resumen.append(tr("Próximos estrenos registrados","Recorded upcoming releases")+f" · {r['estrenos']}")
+    if r["mediana"]<=0:
+        consejo=tr("La mediana de reseñas es cero. Confirma la demanda antes de interpretar el crecimiento.","Median reviews are zero. Verify demand before interpreting growth.")
+    elif r["lider"] is not None and r["lider"]>=60:
+        consejo=tr("Un título concentra la mayoría de las reseñas. Comprueba si hay demanda fuera del líder.","A single game dominates reviews. Check demand beyond the leader.")
+    elif r["oferta"]< -10:
+        consejo=tr("Revisa si se han perdido títulos o cobertura antes de interpretar el crecimiento.","Check for missing games or coverage before interpreting growth.")
+    elif not r["valida"]:
+        consejo=tr("Contrasta la actividad por juego con la expansión del catálogo antes de invertir.","Compare activity per game against catalog growth before investing.")
+    else:
+        consejo=tr("Contrasta las peticiones de jugadores en varios títulos y prueba una diferencia concreta en un prototipo.","Compare player requests across titles and test one differentiating feature in a prototype.")
+    resumen.append(consejo)
+    resumen.append(tr("Filtros · reseñas mínimas por mediana, máximo de títulos y crecimiento mínimo","Filters · minimum median reviews, maximum games and minimum growth")+f" · {minimo} / {limite} / {umbral} %")
+    st.text("\n".join(resumen))
+    st.caption(tr("Medianas de dos semanas de siete días completos. Precio solo para cinco o más títulos de pago. Las reseñas acumuladas aproximan interés. El catálogo incluye todos los juegos de la etiqueta, independientemente de los filtros del Explorador.",
+                  "Medians for two seven-day windows of complete UTC days. Price requires five paid titles. Lifetime reviews proxy interest. All games with the tag are considered independently of Explorer filters."))
+    resumen+=validar64(p,tag,grupos[tag])
+    informe="\n".join(resumen)
+    a,b=st.columns(2)
+    lectura=st.session_state.get("roles4",{}).get(uid)=="read"
+    if a.button(tr("Guardar oportunidad en Informes","Save opportunity to Reports"),key="save64_"+uid,disabled=lectura or informe in p["informes"]) and not lectura:
+        if informe not in p["informes"]:
+            p["informes"].append(informe)
+        st.success(tr("Guardada en Informes.","Saved to Reports."))
+    tabla.iloc[:,0]=tabla.iloc[:,0].map(lambda t:"'"+t if t.lstrip().startswith(("=","+","-","@")) else t)
+    b.download_button(tr("Descargar ranking CSV","Download ranking CSV"),tabla.to_csv(index=False,sep=";").encode("utf-8-sig"),"oportunidades.csv","text/csv",key="csv64_"+uid)
+
+
 def tendencias5():
     if not tabs2[3].open:
         return
     with tabs2[3]:
-        with st.expander("🚀 "+tr("Nichos emergentes","Emerging niches"),expanded=True):
-            ranking=tendencias(serie_bq("historico_nichos"))
+        with st.expander(tr("Detector de oportunidades","Opportunity detector"),expanded=True):
+            dias=st.radio(tr("Comparar la última semana completa con","Compare the last seven complete days with"),[30,90],
+                format_func=lambda d:tr(f"Hace {d} días",f"{d} days ago"),horizontal=True,key="periodo64")
+            h64=serie_bq("historico_nichos",detector90=True) if dias==90 else serie_bq("historico_nichos")
+            detector64(proyecto,h64,datetime.now(timezone.utc).date(),dias)
+        with st.expander("🚀 "+tr("Nichos emergentes","Emerging niches"),expanded=False):
+            ranking=tendencias(h64)
             if ranking.empty:
                 sin_hist()
             else:
@@ -4924,7 +5143,7 @@ def mercado4(p):
             else:
                 st.info("Sin ventas estimables en esta muestra.")
     with tabs2[3]:
-        with st.expander(tr("Ciclo del mercado","Market lifecycle"),expanded=True):
+        with st.expander(tr("Ciclo del mercado","Market lifecycle"),expanded=False):
             dias=st.selectbox(tr("Ventana de análisis","Analysis period"),[7,30,90,180,365],index=1)
             if st.button(tr("Consultar ciclo","Check lifecycle")):
                 h=serie_bq("historico_nichos",ampliada=True)
@@ -6591,7 +6810,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
+    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
     opciones=list(dict.fromkeys(buscar60(q,sinonimos)))
     if not q:
         st.caption(tr("Fija tus herramientas en Inicio → Personalizar inicio. Busca también por AppID.",
@@ -7059,7 +7278,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 6.3</div>
+            <div class="crt-insert-coin">VERSION 6.4</div>
         </div>
 
     </div>
@@ -7769,9 +7988,9 @@ elif seccion == "2P // NICHOS":
         if any(not conteo_cat41[t] for t in etiquetas_sel):
             st.info("Sin fichas en el catálogo para "+", ".join(t for t in etiquetas_sel if not conteo_cat41[t])+". El ranking solo incluye etiquetas con resultados.")
     lugar41=tabs2[0].container()
+    tendencias5()
     mercado4(proyecto)
     nichos_v3()
-    tendencias5()
     with tabs2[0]:
         with st.expander("Ajustar pesos relativos y consultar el método",expanded=avanzado5):
             pesos = [c.number_input(k, 0, 100, v, key=f"{perfil}_{k}") for c, k, v in
