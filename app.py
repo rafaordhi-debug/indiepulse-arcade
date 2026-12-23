@@ -1,4 +1,4 @@
-# INDIEPULSE V6.6. streamlit run app.py | python app.py --sync
+# INDIEPULSE V6.7. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -541,6 +541,8 @@ def validate4(p):
         if not all(type(r.get(k))==int and 0<=r[k]<=10**10 for k in ("wl","sales")) or type(r.get("income")) not in (int,float) or not 0<=r["income"]<=10**10:
             raise ValueError("metrics")
     validar66(v)
+    if "gastado67" in v and (type(v["gastado67"]) not in (int,float) or not 0<=v["gastado67"]<=10**10):
+        raise ValueError("gastado67")
     if v["months"]>120:
         raise ValueError("months")
     for r in v["rules"]:
@@ -4472,9 +4474,269 @@ def empresa65(p):
     c.download_button(tr("CSV mensual","Monthly CSV"),mensual.to_csv(index=False,sep=";").encode("utf-8-sig"),"caja_mensual.csv","text/csv",key=key+"monthly")
 
 
+def cartera67(lista,elegidos,hoy):
+    """Calcula únicamente sobre el subconjunto confirmado. Nunca acumula la caja."""
+    vistos=set()
+    filas={}
+    for i in dict.fromkeys(elegidos):
+        p=lista[i]
+        uid=p["v4"]["uid"]
+        if not p["confirmado"] or uid in vistos:
+            continue
+        vistos.add(uid)
+        coste=p["v4"].get("gastado67")
+        neto=p["ingresos"]
+        fecha=date.fromisoformat(p["fecha"])
+        hechos,total=preparacion55(p)
+        pendientes=[r for r in hoja55(p,hoy) if r["fase"]==0 and r["clave"] and not r["ok"] and r["margen"]<=0] if fecha>=hoy else []
+        central=pesimista=optimista=None
+        if p["planes"] and p["presupuesto"]>0 and fecha>=hoy:
+            try:
+                plan=json.loads(p["planes"][-1])
+                n=plan["neto"]
+                ventas=plan["ventas"]
+                if (plan["coste"]==p["presupuesto"] and plan["pvp"]==p["precio"] and
+                    type(n) in (float,int) and 0<n<=p["precio"] and isinstance(ventas,list) and
+                    len(ventas)==3 and all(type(x)==int and 0<=x<=10**10 for x in ventas) and ventas==sorted(ventas)):
+                    pesimista,central,optimista=[round(n*x-p["presupuesto"],2) for x in ventas]
+            except (TypeError,KeyError,ValueError,RecursionError):
+                pass
+        filas[i]=dict(nombre=f"{i+1} · {p['nombre']}",fecha=fecha,presupuesto=p["presupuesto"],
+            gastado=coste,neto=neto,resultado=None if coste is None else round(neto-coste,2),
+            roi=round(100*(neto-coste)/coste,2) if coste else None,ventas=p["ventas"],
+            equipo=p["equipo"],wl=p["wishlists"],meta=p["objetivo"],hitos=f"{hechos}/{total}",
+            criticos=len(pendientes),central=central,pesimista=pesimista,optimista=optimista)
+    suma=lambda k:sum(r[k] for r in filas.values())
+    completos=sum(r["gastado"] is not None for r in filas.values())
+    coste=suma("gastado") if filas and completos==len(filas) else None
+    ingreso=suma("neto")
+    return filas,dict(presupuesto=suma("presupuesto"),neto=ingreso,gastado=coste,completos=completos,
+                      resultado=None if coste is None else round(ingreso-coste,2),
+                      roi=round(100*(ingreso-coste)/coste,2) if coste else None)
+
+
+def cruces67(filas,hoy,margen):
+    fechas=sorted((r["fecha"],i) for i,r in filas.items() if r["fecha"]>=hoy)
+    return [(i,j,(b-a).days) for pos,(a,i) in enumerate(fechas) for b,j in fechas[pos+1:] if (b-a).days<=margen]
+
+
+def prioridad67(r,conflicto,hoy):
+    if r["gastado"] is not None and r["gastado"]>r["presupuesto"]:
+        return 0,tr("Revisar sobrecoste","Review overrun"),1
+    if r["criticos"]:
+        return 1,tr("Resolver hitos críticos","Resolve critical milestones"),5
+    if conflicto:
+        return 2,tr("Separar estrenos","Space out releases"),0
+    if r["fecha"]<hoy:
+        return 5,tr("Actualizar resultados","Update results"),0
+    if r["central"] is None:
+        return 3,tr("Simular antes de invertir","Model before investing"),2
+    if r["central"]<0:
+        return 3,tr("Revisar alcance y coste","Review scope and cost"),2
+    return 4,tr("Validar escenario pesimista","Test downside case"),2
+
+
+def reparto67(filas,ajustes,hoy,capacidad,meses):
+    """Escenario temporal sin escrituras. La carga incluye el mes de estreno."""
+    plan={}
+    for i,r in filas.items():
+        presupuesto,personas,retraso=ajustes[i]
+        if not all(math.isfinite(x) and x>=0 for x in (presupuesto,personas,retraso)) or int(retraso)!=retraso:
+            raise ValueError("scenario")
+        fecha=r["fecha"]+timedelta(days=int(retraso) if r["fecha"]>=hoy else 0)
+        plan[i]=dict(r,fecha=fecha,equipo=personas,presupuesto=presupuesto)
+    carga=[]
+    for offset in range(meses):
+        y,m=divmod(hoy.year*12+hoy.month-1+offset,12)
+        activos=[r for r in plan.values() if r["fecha"]>=hoy and (r["fecha"].year,r["fecha"].month)>=(y,m+1) and r["equipo"]>0]
+        personas=round(sum(r["equipo"] for r in activos),2)
+        carga.append([f"{y:04d}-{m+1:02d}",personas,capacidad,round(max(0,personas-capacidad),2),
+                      " · ".join(r["nombre"] for r in activos)])
+    return plan,carga
+
+
+def inversion67(filas,afectados,hoy):
+    casos=[]
+    for i,r in filas.items():
+        if r["central"] is None or r["fecha"]<hoy:
+            continue
+        if r["criticos"] or i in afectados or (r["gastado"] is not None and r["gastado"]>r["presupuesto"]):
+            nivel=3
+            paso=tr("Resolver conflicto o bloqueo","Resolve conflict or blocker")
+        elif r["central"]<0:
+            nivel=2
+            paso=tr("Revisar el coste antes de ampliar","Revisit cost before expanding")
+        elif r["pesimista"]<0:
+            nivel=1
+            paso=tr("Validar demanda antes de ampliar","Validate demand before expanding")
+        else:
+            nivel=0
+            paso=tr("Comparar para siguiente inversión","Consider for next investment")
+        casos.append((nivel,r["nombre"],r["pesimista"],r["central"],r["optimista"],round(100*r["central"]/r["presupuesto"],1),paso))
+    return sorted(casos,key=lambda t:(t[0],-t[5],t[1]))
+
+
+def grafico67(carga):
+    import plotly.graph_objects as go
+    x=[m[0] for m in carga]
+    fig=go.Figure()
+    fig.add_bar(x=x,y=[min(m[1],m[2]) for m in carga],name=tr("Carga cubierta","Covered load"),marker_color="#05D9E8")
+    fig.add_bar(x=x,y=[m[3] for m in carga],name=tr("Exceso","Excess"),marker_color="#FF2A6D")
+    fig.add_scatter(x=x,y=[m[2] for m in carga],mode="lines",name=tr("Capacidad","Capacity"),line=dict(color="#FFD700",width=2))
+    fig.update_layout(barmode="stack",height=290,hovermode="x unified")
+    fig=estilar_grafico(fig)
+    fig.update_xaxes(type="category")
+    st.plotly_chart(fig,width="stretch",key="carga_graf67")
+
+
+def abrir67(i,j):
+    st.session_state["proximo"]=i
+    ir5(5,j)
+
+
+def cartera_ui67(lista):
+    import hashlib
+    hoy=date.today()
+    st.markdown("#### "+tr("Vista del estudio","Studio overview"))
+    opciones=[i for i,p in enumerate(lista) if p["confirmado"]]
+    if not opciones:
+        st.info(tr("Guarda al menos una ficha en Mi proyecto para ver el estudio.","Save a project in Project to open the studio overview."))
+        enlace5(st,5,0,"ficha67",tr("Abrir mi proyecto","Open project"))
+        return
+    st.caption(tr(f"{len(lista)-len(opciones)} fichas provisionales excluidas. Selecciona solo proyectos del mismo estudio. Si importaste copias, selecciona una por juego.",
+                  f"{len(lista)-len(opciones)} drafts excluded. Select only projects from the same studio. Choose one copy per game."))
+    elegidos=st.multiselect(tr("Proyectos incluidos","Included projects"),opciones,default=opciones,
+        format_func=lambda i:f"{i+1} · {lista[i]['nombre']}",key="juegos67")
+    filas,total=cartera67(lista,elegidos,hoy)
+    if not filas:
+        st.caption(tr("Selecciona un proyecto.","Select a project."))
+        return
+    if len(filas)!=len(elegidos):
+        st.caption(tr("Se han omitido identificadores duplicados.","Duplicate identifiers were skipped."))
+    dinero=lambda x:"—" if x is None else f"{x:,.2f} €"
+    a,b,c,d=st.columns(4)
+    a.metric(tr("Presupuesto conjunto","Combined budget"),dinero(total["presupuesto"]))
+    b.metric(tr("Neto registrado","Recorded net revenue"),dinero(total["neto"]))
+    c.metric(tr("Resultado registrado","Recorded result"),dinero(total["resultado"]))
+    d.metric("ROI","—" if total["roi"] is None else f"{total['roi']:+.1f} %")
+    st.caption(tr("Resultado = neto registrado menos gasto acumulado. El ROI global usa el gasto total. No se suman los saldos de caja ni se descuentan otra vez las campañas.",
+                  "Result equals recorded net revenue less recorded spending. Overall ROI uses total spending. Cash balances are not added and campaigns are not deducted again."))
+    if total["gastado"] is None:
+        st.info(tr(f"Gasto registrado en {total['completos']}/{len(filas)} proyectos. Completa Gasto real acumulado en My Studio → Presupuesto para calcular el resultado global.",
+                   f"Spending recorded for {total['completos']}/{len(filas)} projects. Complete Actual spending in My Studio → Budget to calculate overall results."))
+    else:
+        st.caption(tr("Gasto acumulado · ","Recorded spending · ")+dinero(total["gastado"]))
+    margen=st.slider(tr("Separación entre estrenos para avisar (días)","Flag releases within this many days"),0,60,14,key="margen67")
+    cruces=cruces67(filas,hoy,margen)
+    afectados={x for a,b,_ in cruces for x in (a,b)}
+    prioridades={i:prioridad67(r,i in afectados,hoy) for i,r in filas.items()}
+    orden=sorted(filas,key=lambda i:(prioridades[i][0],filas[i]["fecha"],i))
+    cols=tr(["Proyecto","Siguiente paso","Estreno","Presupuesto €","Gasto €","Neto €","Resultado €","ROI %","Escenario central €","Equipo","Copias","Wishlists","Meta","Hitos","Críticos pendientes"],
+            ["Project","Next step","Release","Budget €","Spend €","Net revenue €","Result €","ROI %","Base case €","Team","Copies","Wishlists","Goal","Milestones","Critical due"])
+    campos=["fecha","presupuesto","gastado","neto","resultado","roi","central","equipo","ventas","wl","meta","hitos","criticos"]
+    tabla=pd.DataFrame([[filas[i]["nombre"],prioridades[i][1],*[filas[i][k] for k in campos]] for i in orden],columns=cols)
+    st.dataframe(tabla,hide_index=True,width="stretch")
+    st.caption(tr("Orden de revisión antes de invertir · sobrecostes, hitos críticos vencidos o para hoy, cruces de fechas y simulaciones. El escenario central usa ventas anuales y neto por compra de la última simulación compatible, menos presupuesto. Un hueco indica datos insuficientes o fecha pasada.",
+                  "Review order before investing · overruns, critical tasks due, overlapping releases and scenarios. Base case uses annual sales and unit revenue from the last matching simulation less budget. Blank values indicate missing inputs or past dates."))
+    a,b,c=st.columns([2,1,1])
+    i=a.selectbox(tr("Proyecto que revisar","Review project"),orden,format_func=lambda n:filas[n]["nombre"],key="ir67")
+    b.button(prioridades[i][1],key="revisar67",on_click=abrir67,args=(i,prioridades[i][2]),width="stretch")
+    c.download_button(tr("CSV del estudio","Studio CSV"),csv66(tabla),"estudio.csv","text/csv",key="csv67",width="stretch")
+    with st.expander(tr("Prioridad de inversión · escenarios de Benchmark","Investment priorities · Benchmark scenarios")):
+        casos=inversion67(filas,afectados,hoy)
+        if casos:
+            matriz=pd.DataFrame([x[1:] for x in casos],columns=tr(["Proyecto","Pesimista €","Central €","Optimista €","ROI central %","Decisión a revisar"],
+                      ["Project","Low €","Central €","High €","Central ROI %","Decision to review"]))
+            st.dataframe(matriz,hide_index=True,width="stretch")
+            st.caption(tr("Primero aparecen los planes sin bloqueos que cubren el presupuesto incluso en el escenario pesimista. Dentro de cada grupo se ordena por ROI central. Son supuestos de ventas del primer año, sin probabilidades asignadas.",
+                          "Unblocked plans covering their budget even in the low case appear first. Central ROI orders each group. These are first-year sales assumptions without assigned probabilities."))
+        if len(casos)<sum(r["fecha"]>=hoy for r in filas.values()):
+            st.caption(tr("Para incluir un próximo lanzamiento guarda en Benchmark → Simulador una previsión con el presupuesto y PVP actuales.",
+                          "To include an upcoming release, save a matching price and budget in Benchmark → Simulator."))
+        elif not casos:
+            st.caption(tr("Sin próximos lanzamientos.","No upcoming releases."))
+    if cruces:
+        st.warning(tr(f"Hay {len(cruces)} pares de estrenos separados por {margen} días o menos.",
+                      f"{len(cruces)} pairs of releases are at most {margen} days apart."))
+    with st.expander(tr("Calendario conjunto","Shared calendar"),expanded=bool(cruces)):
+        agenda=[]
+        for i,r in filas.items():
+            if r["fecha"]>=hoy:
+                agenda.append([r["fecha"],r["nombre"],tr("Estreno","Release"),i in afectados])
+                for h in hoja55(lista[i],hoy):
+                    if h["fase"]==0 and h["clave"] and not h["ok"]:
+                        agenda.append([h["fecha"],r["nombre"],tr(h["t"],h["en"]),False])
+        if agenda:
+            calendario=pd.DataFrame(sorted(agenda),columns=tr(["Fecha","Juego","Evento","Cruce"],["Date","Game","Event","Overlap"]))
+            st.dataframe(calendario,hide_index=True,width="stretch")
+            st.download_button(tr("CSV del calendario","Calendar CSV"),csv66(calendario),"calendario_estudio.csv","text/csv",key="agenda67")
+        else:
+            st.caption(tr("No hay estrenos futuros en la selección.","No upcoming releases in the selection."))
+        for a,b,dias in cruces[:10]:
+            st.text(f"{filas[a]['nombre']} ↔ {filas[b]['nombre']} · {dias} "+tr("días","days"))
+    st.markdown("#### "+tr("Distribución de recursos","Resource allocation"))
+    st.caption(tr("Prueba otro presupuesto, dedicación y retraso en la tabla. Los valores son temporales y no cambian las fichas. El límite es para el coste total de la selección, incluido lo ya gastado.",
+                  "Edit budgets, staffing and delay in the table. These temporary values do not edit projects. The spending limit includes costs already incurred."))
+    firma=hashlib.sha256(serializar([(lista[i]["v4"]["uid"],filas[i]["presupuesto"],filas[i]["equipo"],str(filas[i]["fecha"])) for i in filas]).encode()).hexdigest()[:16]
+    a,b,c=st.columns(3)
+    limite=a.number_input(tr("Límite global €","Total budget cap €"),0,10**12,int(total["presupuesto"]),key="lim67_"+firma)
+    capacidad=b.number_input(tr("Capacidad del estudio (jornadas completas)","Studio capacity (full-time equivalents)"),0.,1e12,
+        float(max(r["equipo"] for r in filas.values())),step=.5,key="cap67_"+firma)
+    meses=c.selectbox(tr("Meses de planificación","Planning months"),[3,6,12,24],index=2,key="meses67")
+    st.caption(tr("Ajusta la capacidad real. El ejemplo usa el mayor equipo individual. Una dedicación de 0,5 equivale a media jornada. Se cuenta desde hoy hasta el mes de lanzamiento incluido. Quedan fuera los proyectos con fecha pasada.",
+                  "Set actual capacity. The example uses the largest team. A value of 0.5 means half time. Load runs from today through the release month. Past releases are excluded from staffing."))
+    titulos=tr(["Proyecto","Asignación €","Jornadas completas","Retraso (días)"],["Project","Allocation €","Full-time equivalents","Delay (days)"])
+    inicial=pd.DataFrame([[r["nombre"],r["presupuesto"],float(r["equipo"]) if r["fecha"]>=hoy else 0.,0] for r in filas.values()],columns=titulos)
+    editor=st.data_editor(inicial,hide_index=True,width="stretch",disabled=[titulos[0]],key="asignar67_"+firma,
+        column_config={titulos[1]:st.column_config.NumberColumn(min_value=0,max_value=10**10,step=1,required=True),
+                       titulos[2]:st.column_config.NumberColumn(min_value=0.,max_value=1e10,step=.25,required=True),
+                       titulos[3]:st.column_config.NumberColumn(min_value=0,max_value=730,step=1,required=True)})
+    try:
+        ajustes={i:tuple(valores[1:]) for i,valores in zip(filas,editor.itertuples(index=False,name=None))}
+        plan,carga=reparto67(filas,ajustes,hoy,capacidad,meses)
+    except (ValueError,TypeError,OverflowError):
+        st.warning(tr("Revisa las asignaciones y las fechas.","Check allocations and dates."))
+        return
+    saldo=limite-sum(r["presupuesto"] for r in plan.values())
+    choques=cruces67(plan,hoy,margen)
+    exceso=[m for m in carga if m[3]>0]
+    a,b,c=st.columns(3)
+    a.metric(tr("Margen presupuestario","Budget headroom"),dinero(saldo))
+    b.metric(tr("Meses sobre capacidad","Overloaded months"),len(exceso))
+    c.metric(tr("Cruces simulados","Simulated conflicts"),len(choques),len(choques)-len(cruces),delta_color="inverse")
+    if saldo<0:
+        st.warning(tr("Asignación por encima del límite · ","Allocation exceeds cap by ")+dinero(-saldo))
+    bajos=[r["nombre"] for r in plan.values() if r["gastado"] is not None and r["presupuesto"]<r["gastado"]]
+    if bajos:
+        st.warning(tr("La asignación no cubre lo ya gastado en ","Allocation below recorded spending for ")+", ".join(bajos))
+    if exceso:
+        st.warning(tr("Primer mes sobre capacidad · ","First overloaded month · ")+exceso[0][0]+tr(" · Exceso de "," · Excess of ")+f"{exceso[0][3]:g} "+tr("jornadas completas","FTE"))
+    mensual=pd.DataFrame(carga,columns=tr(["Mes","Carga","Capacidad","Exceso","Proyectos activos"],["Month","Load","Capacity","Overload","Active projects"]))
+    grafico67(carga)
+    st.dataframe(mensual,hide_index=True,width="stretch")
+    st.caption(tr("Los retrasos desplazan fechas y carga de trabajo. Ajusta manualmente el presupuesto para incluir costes adicionales. Las fichas y la rentabilidad registrada se mantienen.",
+                  "Delays shift dates and workload. Adjust the budget manually to include extra costs. Project records and actual returns are unchanged."))
+    escenario=editor.copy()
+    for pos,r in enumerate(filas.values()):
+        if r["fecha"]<hoy:
+            escenario.iloc[pos,2:4]=0
+    escenario[tr("Fecha simulada","Simulated release")]=[r["fecha"] for r in plan.values()]
+    escenario[tr("Conflicto","Conflict")]=[any(i in par[:2] for par in choques) for i in plan]
+    escenario[tr("Límite del estudio €","Studio cap €")]=limite
+    a,b=st.columns(2)
+    a.download_button(tr("CSV de asignaciones","Allocations CSV"),csv66(escenario),"asignaciones.csv","text/csv",key="plan67")
+    b.download_button(tr("CSV de carga mensual","Monthly load CSV"),csv66(mensual),"carga_mensual.csv","text/csv",key="mes67")
+    for a,b,dias in choques[:10]:
+        st.text(f"{plan[a]['nombre']} · {plan[a]['fecha']} ↔ {plan[b]['nombre']} · {plan[b]['fecha']} ({dias} d)")
+
+
 def studio():
     p=proyecto
-    ficha,tesoro,sim,wishes,pr,checklist,decisiones,files=tabs5(5)
+    ficha,tesoro,sim,wishes,pr,checklist,decisiones,files,estudio=tabs5(5)
+    if estudio.open:
+        with estudio:
+            cartera_ui67(proyectos)
+        return
     with decisiones:
         with st.expander(tr("Revisiones de preparación","Launch readiness reviews")+(" · DEMO" if DEMO else "")):
             revisiones=[r for r in historial61(p) if r["demo"]==DEMO]
@@ -5284,6 +5546,19 @@ def operar4(p,tesoro,wishes):
                 inputs[k]=cols[i].number_input(t,0,120 if k=="months" else 10**10,value=v[k])
             if st.form_submit_button(tr("Guardar tesorería","Save cash plan")):
                 v.update(inputs)
+        with st.expander(tr("Gasto real acumulado","Actual spending")):
+            st.caption(tr("Incluye solo gastos de este juego. Reparte los costes compartidos una sola vez. Deja el campo vacío si no tienes datos.",
+                          "Enter only spending for this game. Allocate shared costs once. Leave blank for unknown amounts."))
+            with st.form("real67_"+v["uid"]):
+                real=st.number_input(tr("Total gastado €","Spent to date €"),0.,1e10,
+                       value=float(v["gastado67"]) if "gastado67" in v else None,step=1.)
+                if st.form_submit_button(tr("Guardar gasto real","Save actual spending"),disabled=lectura66(p)) and not lectura66(p):
+                    if real is None:
+                        v.pop("gastado67",None)
+                    else:
+                        v["gastado67"]=round(real,2)
+                    recargar4()
+        enlace5(st,5,8,"studio67",tr("Comparar proyectos del estudio","Compare studio projects"))
         meses=runway4(v)
         a,b,c=st.columns(3)
         a.metric("Runway",f"{meses:.1f} meses" if meses is not None else ("—" if not v["burn"] else "∞"))
@@ -7236,7 +7511,7 @@ NAV5=[
     ("Nichos","Niches","diamond","Explorador|Mapa de calor|Océanos azules|Tendencias|Ideas|Etiquetas","Explore|Heatmap|Blue oceans|Trends|Ideas|Tags"),
     ("Calendario","Calendar","calendar_month","Lanzamientos|Mejores semanas|Simular retraso|Agenda|Eventos y etiquetas","Releases|Best weeks|Delay|Agenda|Events and tags"),
     ("Radar vivo","Live radar","monitor_heart","Jugadores|YouTube|Mayores subidas|Históricos|Creadores|Competidores","Players|YouTube|Movers|History|Creators|Competitors"),
-    ("My Studio","My Studio","work","Mi proyecto|Presupuesto|Simulador de ventas|Wishlists|Campaña y rivales|Checklist|Decisiones|Archivos","Project|Budget|Sales simulator|Wishlists|Campaign and rivals|Checklist|Decisions|Files"),
+    ("My Studio","My Studio","work","Mi proyecto|Presupuesto|Simulador de ventas|Wishlists|Campaña y rivales|Checklist|Decisiones|Archivos|Estudio","Project|Budget|Sales simulator|Wishlists|Campaign and rivals|Checklist|Decisions|Files|Studio"),
     ("AI Copilot","AI Copilot","smart_toy","Consulta|Memoria|Historial|Competidores|Riesgos|Acciones","Ask|Memory|History|Competitors|Risks|Actions"),
     ("Marketing","Marketing","campaign","Campañas|PR y claves|Publicaciones|Press kit|Ficha pública","Campaigns|PR and keys|Posts|Press kit|Studio profile"),
     ("Publishers","Publishers","emoji_events","Buscar publishers|Presentación|Ficha pública","Find publishers|Pitch deck|Studio profile"),
@@ -7334,7 +7609,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,2):"simulador empresarial contratacion retraso marketing publisher anticipo flujo caja escenarios personal runway studio simulator cash flow",(5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,0):"marketing manager campanas roi coste wishlist gasto rentabilidad atribucion",(7,1):"crm marketing manager contactos streamers directorio claves creadores influencers recordatorios seguimiento correo inventario steam",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
+    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,8):"studio manager estudio cartera proyectos recursos calendario conjunto inversion prioridades roi capacidad equipo conflictos asignaciones portfolio",(5,2):"simulador empresarial contratacion retraso marketing publisher anticipo flujo caja escenarios personal runway studio simulator cash flow",(5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,0):"marketing manager campanas roi coste wishlist gasto rentabilidad atribucion",(7,1):"crm marketing manager contactos streamers directorio claves creadores influencers recordatorios seguimiento correo inventario steam",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
     opciones=list(dict.fromkeys(buscar60(q,sinonimos)))
     if not q:
         st.caption(tr("Fija tus herramientas en Inicio → Personalizar inicio. Busca también por AppID.",
@@ -7802,7 +8077,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 6.6</div>
+            <div class="crt-insert-coin">VERSION 6.7</div>
         </div>
 
     </div>
