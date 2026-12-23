@@ -1,4 +1,4 @@
-# INDIEPULSE V6.7. streamlit run app.py | python app.py --sync
+# INDIEPULSE V7.0. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -1836,13 +1836,15 @@ elif usar_secrets:
         st.secrets["gcp_service_account"]
     )
     PROJECT_ID = st.secrets["GCP_PROJECT_ID"]
-    TWITCH_CLIENT_ID = st.secrets["TWITCH_CLIENT_ID"]
-    TWITCH_CLIENT_SECRET = st.secrets["TWITCH_CLIENT_SECRET"]
+    TWITCH_CLIENT_ID = st.secrets.get("TWITCH_CLIENT_ID","")
+    TWITCH_CLIENT_SECRET = st.secrets.get("TWITCH_CLIENT_SECRET","")
     GEMINI_API_KEY = st.secrets.get("GEMINI_API_KEY", "")
     bq_client = bigquery.Client(credentials=credenciales, project=PROJECT_ID)
 else:
-    from claves import PROJECT_ID, TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET
+    from claves import PROJECT_ID
     import claves
+    TWITCH_CLIENT_ID=getattr(claves,"TWITCH_CLIENT_ID","")
+    TWITCH_CLIENT_SECRET=getattr(claves,"TWITCH_CLIENT_SECRET","")
     GEMINI_API_KEY = getattr(claves,"GEMINI_API_KEY","") or getattr(claves,"GROQ_API_KEY","")
     os.environ.setdefault("GOOGLE_APPLICATION_CREDENTIALS",str(Path(__file__).with_name("credenciales_gcp.json")))
     bq_client = bigquery.Client(project=PROJECT_ID)
@@ -1971,22 +1973,29 @@ def ejecutar_actualizacion_automatica():
 
 @st.cache_resource
 def iniciar_motor_automatico():
+    estado={"hora":"pendiente","fallo":""}
     def worker():
         while True:
             try:
                 ejecutar_actualizacion_automatica()
-            except Exception:
-                pass
+                fallo=""
+            except Exception as exc:
+                fallo=type(exc).__name__
+            estado.update(hora=datetime.now(timezone.utc).strftime("%d/%m %H:%M UTC"),fallo=fallo)
             time.sleep(900)
 
     hilo = threading.Thread(target=worker, daemon=True)
     hilo.start()
-    return True
+    return estado
 
 
 # El recolector externo evita que las consultas dependan de visitas.
+motor70=None
 if not DEMO and os.getenv("INDIE_EMBEDDED_SYNC","0")=="1":
-    iniciar_motor_automatico()
+    if TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET:
+        motor70=iniciar_motor_automatico()
+    else:
+        motor70={"hora":"desactivado","fallo":"Faltan credenciales de Twitch"}
 
 
 # ==========================================================
@@ -1994,6 +2003,8 @@ if not DEMO and os.getenv("INDIE_EMBEDDED_SYNC","0")=="1":
 # ==========================================================
 @st.cache_data(ttl=3600)
 def obtener_token_twitch(client_id, client_secret):
+    if not client_id or not client_secret:
+        return ""
     try:
         resp = requests.post(
             "https://id.twitch.tv/oauth2/token",
@@ -2039,7 +2050,7 @@ def cargar_pulso_vivo():
     SELECT * EXCEPT(fila)
     FROM (
       SELECT
-        *,
+        app_id,nombre_juego,fecha_hora,jugadores_steam,espectadores_twitch,canales_emitiendo_twitch,
         ROW_NUMBER() OVER (PARTITION BY app_id ORDER BY fecha_hora DESC) AS fila
       FROM `{PROJECT_ID}.{DATASET}.pulso_tiempo_real`
     )
@@ -2493,7 +2504,9 @@ def consultar_juego_en_vivo(termino_busqueda, mapa_nombres_bq=None, multiplicado
     }
 
     if total_rev > 0 or jugadores > 0:
-        st.session_state["cache_vivos_ok"][clave_cache] = (ahora_ts, resultado)
+        cache=st.session_state["cache_vivos_ok"]
+        cache[clave_cache]=(ahora_ts,resultado)
+        st.session_state["cache_vivos_ok"]=dict(sorted(((k,v) for k,v in cache.items() if ahora_ts-v[0]<180),key=lambda par:par[1][0])[-50:])
 
     return resultado
 
@@ -2764,11 +2777,52 @@ def panel_favoritos():
                 st.warning("JSON inválido. Usa el formato exportado con un máximo de cinco juegos.")
 
 
+def neto70(pvp,mix,regional,iva,ref=0,pub=0):
+    """Euros exactos por compra antes de redondear para presentación."""
+    from fractions import Fraction as F
+    pvp,regional,iva,ref,pub=(F(str(x)) for x in (pvp,regional,iva,ref,pub))
+    pesos=[F(str(x)) for x in mix]
+    if (len(pesos)!=4 or sum(pesos)!=100 or min(pesos)<0 or pvp<0 or iva<0
+            or not all(0<=x<=100 for x in (regional,ref,pub))):
+        raise ValueError("Revisa el PVP, la mezcla y los porcentajes")
+    factor=sum(x*y for x,y in zip(pesos,(100,80,65,50)))/10000
+    return pvp*factor*regional/100*70/(100+iva)*(100-ref)/100*(100-pub)/100
+
+
+def plan70(p):
+    """Mantiene las simulaciones históricas que solo guardaban neto y ventas."""
+    from fractions import Fraction as F
+    plan=json.loads(p["planes"][-1])
+    if not isinstance(plan,dict) or plan["coste"]!=p["presupuesto"] or plan["pvp"]!=p["precio"]:
+        raise ValueError("Simulación desactualizada")
+    ventas,n=plan["ventas"],plan["neto"]
+    if (type(n) not in (int,float) or not 0<n<=p["precio"] or not math.isfinite(p["presupuesto"]/n)
+            or not isinstance(ventas,list) or len(ventas)!=3 or
+            not all(type(x)==int and 0<=x<=10**10 for x in ventas) or ventas!=sorted(ventas)):
+        raise ValueError("Escenario inválido")
+    unidad=F(str(n))
+    if all(k in plan for k in ("mezcla","regional","iva","devoluciones","publisher")):
+        cfg,valido=supuestos65(p)
+        if not valido:
+            raise ValueError("Supuestos inválidos")
+        unidad=neto70(p["precio"],cfg["mezcla"],cfg["regional"],cfg["iva"],cfg["devoluciones"],cfg["publisher"])
+        if not unidad or not math.isclose(float(unidad),n,rel_tol=1e-10):
+            raise ValueError("El neto no coincide con los supuestos")
+    return plan,unidad
+
+
+def estimacion70(precio):
+    from fractions import Fraction
+    return Fraction(str(precio))*56/100
+
+
 def calcular_plan(pvp, mix, regional, iva, presupuesto, semana, anual):
-    factor = sum(p * (1 - d) for p, d in zip(mix, (0, .20, .35, .50))) / 100
-    neto = pvp * factor * regional / 100 * .70 / (1 + iva / 100)
-    copias = math.ceil(presupuesto / neto)
-    return neto, copias, math.ceil(copias * 100 / semana), math.ceil(copias * 100 / anual)
+    from fractions import Fraction as F
+    neto=neto70(pvp,mix,regional,iva)
+    if not neto or presupuesto<0 or not 0<semana<=anual<=100:
+        raise ValueError("Se necesita neto positivo, presupuesto válido y conversiones acumuladas coherentes")
+    copias=math.ceil(F(str(presupuesto))/neto)
+    return float(neto),copias,math.ceil(copias*100/F(str(semana))),math.ceil(copias*100/F(str(anual)))
 
 
 @st.cache_data(ttl=900)
@@ -3019,24 +3073,25 @@ def hablar(tarea,contexto):
     return consultar_ia(prompt)
 
 
-@st.cache_data(ttl=900)
 def serie_bq(tabla,aid=None,ampliada=False,detector90=False):
-    if DEMO:
+    try:
+        return _serie70(tabla,aid,ampliada,detector90,DEMO)
+    except Exception as exc:
+        st.warning(f"Histórico no disponible · {tabla} ({type(exc).__name__}). Comprueba la tabla, conexión y permisos. Puedes volver a intentarlo.")
+        return pd.DataFrame()
+
+
+@st.cache_data(ttl=900,max_entries=64)
+def _serie70(tabla,aid,ampliada,detector90,demo):
+    if demo:
         df=ejemplo_tabla(tabla,df_cat)
         return df if aid is None else df[df.app_id==aid].copy()
-    from google.api_core.exceptions import NotFound
     limites={"historico_precios":180,"historico_nichos":410 if ampliada else 45,"alertas_mercado":7,"historico_streamers":30,"historico_lanzamientos":30}
     dias=97 if tabla=="historico_nichos" and detector90 else limites[tabla]
     filtro="" if aid is None else f" AND app_id={int(aid)}"
-    try:
-        df=bq_client.query(f"SELECT * FROM `{PROJECT_ID}.{DATASET}.{tabla}` WHERE dia >= DATE_SUB(CURRENT_DATE(),INTERVAL {dias} DAY){filtro} ORDER BY dia").to_dataframe()
-        df["dia"]=pd.to_datetime(df.dia)
-        return df
-    except NotFound:
-        return pd.DataFrame()
-    except Exception as exc:
-        st.warning(f"No se pudo leer el histórico de BigQuery ({type(exc).__name__}). Comprueba la conexión y los permisos.")
-        return pd.DataFrame()
+    df=bq_client.query(f"SELECT * FROM `{PROJECT_ID}.{DATASET}.{tabla}` WHERE dia >= DATE_SUB(CURRENT_DATE(),INTERVAL {dias} DAY){filtro} ORDER BY dia").result(timeout=45).to_dataframe()
+    df["dia"]=pd.to_datetime(df.dia)
+    return df
 
 
 def sin_hist():
@@ -3131,11 +3186,11 @@ def comparar_pvp53(precios,mix,regional,iva,meta,semana,anual,ventas,wishlists):
             len(mix)!=4 or sum(mix)!=100 or min(mix)<0 or not 0<semana<=anual<=100 or
             not 0<regional<=100 or iva<0 or meta<=0 or ventas<=0 or wishlists<0):
         raise ValueError("Supuestos inválidos")
-    base=calcular_plan(precios[0],mix,regional,iva,meta,semana,anual)[0]
+    base=neto70(precios[0],mix,regional,iva)
     filas=[]
     for pvp in precios:
         neto,copias,_,objetivo=calcular_plan(pvp,mix,regional,iva,meta,semana,anual)
-        equivalentes=math.ceil(ventas*base/neto) if pvp!=precios[0] else ventas
+        equivalentes=math.ceil(ventas*base/neto70(pvp,mix,regional,iva)) if pvp!=precios[0] else ventas
         filas.append(dict(pvp=pvp,neto=round(neto,3),copias=copias,objetivo=objetivo,
                           faltan=max(0,objetivo-wishlists),saldo=round(ventas*neto-meta,2),
                           equivalentes=equivalentes))
@@ -3206,10 +3261,14 @@ def financiero(precio,mix,regional,iva,concepto,tags):
         mantenimiento=c.number_input(tr("Mantenimiento / mes €","Monthly upkeep €"),0,value=200)
         pub=a.slider("Publisher %",0,100,0)
         ref=b.slider(tr("Devoluciones %","Refunds %"),0,100,8)
-        copia=precio*sum(p*(1-d) for p,d in zip(mix,[0,.2,.35,.5]))/100*regional/100/(1+iva/100)*.70*(1-pub/100)*(1-ref/100)
+        if sum(mix)!=100:
+            st.warning("La mezcla de ventas debe sumar 100 %.")
+            return
+        unidad=neto70(precio,mix,regional,iva,ref,pub)
+        copia=float(unidad)
         inversion=personas*coste*meses+marketing+software+12*mantenimiento
         c.metric("Coste año 1 + desarrollo",f"{inversion:,} €")
-        st.caption(f"PVP {precio:.2f} € · Mezcla y región de Quest · Neto por compra {copia:.2f} € · Umbral {math.ceil(inversion/copia) if copia else 'N/D'} compras")
+        st.caption(f"PVP {precio:.2f} € · Mezcla y región de Quest · Neto por compra {copia:.2f} € · Umbral {math.ceil(inversion/unidad) if copia else 'N/D'} compras")
         ventas=[col.number_input(k,0,value=v) for col,k,v in zip(st.columns(3),["Ventas mínimas","Más probables","Máximas"],[3000,10000,30000])]
         if ventas!=sorted(ventas) or sum(mix)!=100 or copia<=0:
             st.warning("Comprueba el orden de las ventas, la mezcla (100 %) y el ingreso positivo por compra.")
@@ -3220,7 +3279,7 @@ def financiero(precio,mix,regional,iva,concepto,tags):
         st.metric("Monte Carlo · cobertura del coste",f"{prob:.1f} %")
         st.caption("10.000 sorteos triangulares de ventas anuales con los tres valores indicados y costes fijos. Recuperación desde el lanzamiento con ventas uniformes. Es una simulación condicionada a tus supuestos.")
         st.plotly_chart(estilar_grafico(px.histogram(x=beneficios,nbins=45,labels={"x":"Beneficio €"},color_discrete_sequence=["#05D9E8"],height=260).add_vline(x=0,line_color="#FF2A6D")),width="stretch")
-        if st.button(tr("Guardar simulación y actualizar presupuesto","Save simulation and update budget")):
+        if st.button(tr("Guardar simulación y actualizar presupuesto","Save simulation and update budget"),disabled=lectura66(proyecto)):
             aplicar56(proyecto,"Benchmark · ROI",presupuesto=inversion,equipo=personas,precio=precio,concepto=concepto,etiquetas=list(tags))
             proyecto["planes"].append(serializar(dict(fecha=date.today(),coste=inversion,neto=copia,pvp=precio,
                 probabilidad=prob,ventas=ventas,mezcla=mix,regional=regional,iva=iva,publisher=pub,devoluciones=ref,
@@ -3501,7 +3560,7 @@ def detector64(p,hist,hoy,dias):
             p["informes"].append(informe)
         st.success(tr("Guardada en Informes.","Saved to Reports."))
     tabla.iloc[:,0]=tabla.iloc[:,0].map(lambda t:"'"+t if t.lstrip().startswith(("=","+","-","@")) else t)
-    b.download_button(tr("Descargar ranking CSV","Download ranking CSV"),tabla.to_csv(index=False,sep=";").encode("utf-8-sig"),"oportunidades.csv","text/csv",key="csv64_"+uid)
+    b.download_button(tr("Descargar ranking CSV","Download ranking CSV"),csv66(tabla),"oportunidades.csv","text/csv",key="csv64_"+uid)
 
 
 def tendencias5():
@@ -4058,7 +4117,7 @@ def competidores57(p,hist):
         exportar=pd.concat([tabla,pd.DataFrame([datos[i] for i in ids])],axis=1)
         for col in (tr("Juego","Game"),tr("Etiquetas comunes","Shared tags")):
             exportar[col]=exportar[col].map(lambda s:"'"+s if s.lstrip().startswith(("=","+","-","@")) else s)
-        st.download_button(tr("Descargar grupo CSV","Download group CSV"),exportar.to_csv(index=False).encode("utf-8-sig"),"radar_competidores.csv","text/csv",key="csv57")
+        st.download_button(tr("Descargar grupo CSV","Download group CSV"),csv66(exportar,","),"radar_competidores.csv","text/csv",key="csv57")
 
 
 def historia60(dias):
@@ -4088,7 +4147,7 @@ def radar_v3():
                         st.caption("Medias por descuento, sin inferir causalidad. Nuevas = diferencia entre capturas. El precio procede del catálogo.")
                         if "origen" in h:
                             st.caption(f"Última actualización del catálogo de este juego · {h.origen.iloc[-1]}")
-                        st.download_button("CSV · histórico de precios",h.to_csv(index=False),"precios.csv")
+                        st.download_button("CSV · histórico de precios",csv66(h,","),"precios.csv")
     if tabs4[4].open:
         with tabs4[4]:
             with st.expander("🎙 Creator Score // PR",expanded=True):
@@ -4122,16 +4181,25 @@ def radar_v3():
                     st.dataframe(lanz.sort_values("dia",ascending=False).drop_duplicates("app_id"),hide_index=True)
 
 
-def dossier(p):
+def dossier(p,interno=False):
     def esc(x):
         return html.escape(str(x))
+    if not interno:
+        v=p["v4"]
+        campos=[("Presentación",v.get("pitch")),("Etiquetas",", ".join(p["etiquetas"])),
+                ("Diferenciación",v.get("usp")),("Estudio y equipo",v.get("team")),
+                ("Web",v.get("site")),("Tráiler",v.get("trailer")),("Contacto",v.get("email"))]
+        cuerpo="".join(f"<h2>{esc(k)}</h2><p>{esc(x)}</p>" for k,x in campos if x and str(x).strip())
+        return (f'<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(p["nombre"])}</title>'
+                '<style>body{font:17px/1.5 system-ui;color:#111631;max-width:740px;margin:6% auto;padding:24px;overflow-wrap:anywhere}h2{font-size:18px;border-bottom:2px solid #057986}p{white-space:pre-wrap}</style>'
+                f'<body><b>INDIEPULSE / PUBLISHER BRIEF</b><h1>{esc(p["nombre"])}</h1>{cuerpo}</body></html>')
     def barra(k,v):
         return f'<p>{esc(k)} · {v:.0%}</p><div style="background:#ddd"><div style="height:14px;background:#057986;width:{min(100,v*100)}%"></div></div>'
     filas=[{"Fecha":str(d),"Acción":t,"Estado":"✓" if t in p["hechos"] else "Pendiente"} for d,t in agenda(p["fecha"])]
     return f"""<!doctype html><meta charset="utf-8"><title>{esc(p['nombre'])}</title>
     <style>body{{font:16px/1.5 system-ui;color:#17233c;max-width:860px;margin:6% auto;padding:24px}}
     h1{{font-size:44px}}h2{{border-bottom:2px solid #057986}}pre{{white-space:pre-wrap;overflow-wrap:anywhere}}table{{border-collapse:collapse;width:100%}}td,th{{padding:8px;text-align:left}}@media print{{section{{break-after:page}}}}</style>
-    <section><b>INDIEPULSE / PUBLISHER BRIEF · {date.today()}</b><h1>{esc(p["nombre"])}</h1>
+    <section><b>INDIEPULSE / USO INTERNO · {date.today()}</b><h1>{esc(p["nombre"])}</h1>
     <p>{esc(p["concepto"])}</p><p>{esc(", ".join(p["etiquetas"]))}</p>
     <h2>Plan comercial</h2>Equipo de {p["equipo"]} · PVP {p["precio"]:.2f} € · Presupuesto {p["presupuesto"]:,} € · Estreno {esc(p["fecha"])}
     <p>{p["wishlists"]:,} / {p["objetivo"]:,} wishlists · {p["ventas"]:,} copias · Neto registrado {p["ingresos"]:.2f} €</p>
@@ -4277,8 +4345,7 @@ def flujo65(cfg,unidades,horizonte,objetivo_resultado=0):
     demora=cfg["demora"]
     if min(unidades,espera,demora,cfg["pvp"])<0 or horizonte<espera+12+demora:
         raise ValueError("horizon")
-    factor=Fraction(sum(x*y for x,y in zip(cfg["mezcla"],[100,80,65,50])),10000)
-    neto=Fraction(str(cfg["pvp"]))*100*factor*Fraction(cfg["regional"],100)*Fraction(70,100+cfg["iva"])*Fraction(100-cfg["devoluciones"],100)
+    neto=100*neto70(cfg["pvp"],cfg["mezcla"],cfg["regional"],cfg["iva"],cfg["devoluciones"])
     anticipo=100*cfg["anticipo"]
     estudio=Fraction(100-cfg["publisher"],100)
     personal=100*cfg["personas"]*cfg["salario"]
@@ -4470,7 +4537,7 @@ def empresa65(p):
         if informe not in p["informes"]:
             p["informes"].append(informe)
         st.success(tr("Simulación guardada en Informes.","Simulation saved to Reports."))
-    b.download_button(tr("CSV de escenarios","Scenario CSV"),tabla.to_csv(index=False,sep=";").encode("utf-8-sig"),"escenarios.csv","text/csv",key=key+"csv")
+    b.download_button(tr("CSV de escenarios","Scenario CSV"),csv66(tabla),"escenarios.csv","text/csv",key=key+"csv")
     c.download_button(tr("CSV mensual","Monthly CSV"),mensual.to_csv(index=False,sep=";").encode("utf-8-sig"),"caja_mensual.csv","text/csv",key=key+"monthly")
 
 
@@ -4492,13 +4559,8 @@ def cartera67(lista,elegidos,hoy):
         central=pesimista=optimista=None
         if p["planes"] and p["presupuesto"]>0 and fecha>=hoy:
             try:
-                plan=json.loads(p["planes"][-1])
-                n=plan["neto"]
-                ventas=plan["ventas"]
-                if (plan["coste"]==p["presupuesto"] and plan["pvp"]==p["precio"] and
-                    type(n) in (float,int) and 0<n<=p["precio"] and isinstance(ventas,list) and
-                    len(ventas)==3 and all(type(x)==int and 0<=x<=10**10 for x in ventas) and ventas==sorted(ventas)):
-                    pesimista,central,optimista=[round(n*x-p["presupuesto"],2) for x in ventas]
+                plan,n=plan70(p)
+                pesimista,central,optimista=[float(round(n*x-p["presupuesto"],2)) for x in plan["ventas"]]
             except (TypeError,KeyError,ValueError,RecursionError):
                 pass
         filas[i]=dict(nombre=f"{i+1} · {p['nombre']}",fecha=fecha,presupuesto=p["presupuesto"],
@@ -4784,7 +4846,7 @@ def studio():
             cambios["fecha"]=c.date_input(tr("Estreno","Release"),date.fromisoformat(p["fecha"])).isoformat()
             cambios["etiquetas"]=st.multiselect(tr("Etiquetas","Tags"),sorted(set(todas_etiquetas_global+p["etiquetas"])),default=p["etiquetas"],accept_new_options=True,help="Escribe una etiqueta y pulsa Intro para añadirla. El número indica juegos observados en el catálogo.",format_func=lambda t:f"{t} · {conteo_cat41[t]}")
             cambios["concepto"]=st.text_area(tr("Concepto","Concept"),p["concepto"],max_chars=4000)
-            if st.form_submit_button(tr("Guardar cambios","Save changes")) and cambios["nombre"].strip():
+            if st.form_submit_button(tr("Guardar cambios","Save changes"),disabled=lectura66(p)) and cambios["nombre"].strip():
                 cambios["etiquetas"]=normal41([x[:250] for x in cambios["etiquetas"]])
                 aplicar56(p,"My Studio",**cambios,confirmado=True)
                 p["serie"][str(date.today())]=p["wishlists"]
@@ -4829,7 +4891,7 @@ def studio():
                 if st.button(tr("Guardar estados","Save statuses"),disabled=lectura66(p)) and not lectura66(p):
                     sincronizar66(p,dict(edit.values.tolist()),date.today())
                     recargar4()
-                st.download_button("CSV · contactos",df.to_csv(index=False),"contactos.csv")
+                st.download_button("CSV · contactos",csv66(df,","),"contactos.csv")
             for i,n in list(p["rivales"].items()):
                 a,b=st.columns([4,1])
                 a.button(n,key="abrir"+i,on_click=saltar_a_benchmark,args=(i,))
@@ -4838,7 +4900,7 @@ def studio():
                     recargar4()
     with files:
         with st.expander(tr("Planes e informes","Plans and reports")):
-            for i,plan in enumerate(p["planes"]):
+            for i,plan in pagina70(p["planes"],"archplan70_"+p["v4"]["uid"]):
                 try:
                     datos=json.loads(plan)
                     st.write(f"Plan {i+1} · {datos['fecha']} · {datos['probabilidad']:.1f} % cobertura simulada")
@@ -4848,11 +4910,17 @@ def studio():
                     st.dataframe(tabla,hide_index=True)
                 except (ValueError,TypeError,KeyError):
                     st.text(plan)
-            for txt in p["informes"]:
+            for _,txt in pagina70(p["informes"],"archtxt70_"+p["v4"]["uid"]):
                 st.text(txt)
         a,b=st.columns(2)
-        a.download_button(tr("Dossier HTML · imprimir a PDF","HTML brief · print to PDF"),dossier(p),"publisher.html","text/html")
+        a.download_button(tr("Dossier para compartir","Shareable brief"),dossier(p),"publisher.html","text/html")
         b.download_button(tr("Exportar todos los proyectos","Export all projects"),serializar(proyectos),"studio.json","application/json")
+        st.caption("Revisa el dossier antes de enviarlo. Solo incluye nombre, presentación, etiquetas, diferenciación, estudio, web, tráiler y contacto. Los JSON contienen datos privados.")
+        if not p["v4"].get("pitch"):
+            st.info("Falta la frase de presentación. El dossier omite los campos vacíos.")
+        st.download_button("Copia privada del proyecto activo",serializar([p]),"proyecto.json","application/json")
+        if st.checkbox("Incluir cifras, planes e informes en una copia interna",key="interno70_"+p["v4"]["uid"]):
+            st.download_button("Dossier interno · privado",dossier(p,interno=True),"interno.html","text/html")
         raw=st.file_uploader(tr("Recuperar studio.json","Restore studio.json"),type="json")
         if raw and st.button(tr("Importar como copias","Import as copies") if st.session_state.get("ready4") else tr("Reemplazar proyectos de esta sesión","Replace session projects")):
             try:
@@ -5051,21 +5119,20 @@ def diagnostico_6p(p, rivales, series, hoy):
     if confirma:
         dato("P3",f"Copias registradas {p['ventas']:,} · ingreso neto declarado {p['ingresos']:,.2f} €. Un cero puede significar que todavía no se han cargado resultados.",
              "My Studio · registro manual",1)
-    neto=precio*.56
+    unidad=estimacion70(precio)
+    neto=float(unidad)
     formula="Supuesto orientativo del 56 % del PVP"
     previsto=None
     if p["planes"]:
         try:
-            plan=json.loads(p["planes"][-1])
-            if plan.get("pvp")==precio and plan["coste"]==presupuesto and 0<float(plan["neto"])<=precio:
-                estimado=int(plan["ventas"][1])
-                neto=float(plan["neto"])
-                previsto=estimado
-                formula=f"Simulación guardada el {plan['fecha']} · escenario central {previsto:,} ventas"
+            plan,unidad=plan70(p)
+            previsto=plan["ventas"][1]
+            neto=float(unidad)
+            formula=f"Simulación guardada · escenario central {previsto:,} ventas"
         except (TypeError,KeyError,ValueError,AttributeError,IndexError,OverflowError,RecursionError):
             pass
     if neto>0 and presupuesto>0:
-        unidades=math.ceil(presupuesto/neto)
+        unidades=math.ceil(presupuesto/unidad)
         dato("F1",f"{formula} · neto estimado {neto:.4f} €/compra · cubrir {presupuesto:,} € requiere {unidades:,} compras. Se calcula antes del redondeo.",
              "Modelo de costes · estimación",1 if previsto is not None and confirma else 0)
         if previsto is not None:
@@ -5318,9 +5385,9 @@ def copiloto():
     uid=p["v4"]["uid"]
     lectura=st.session_state.get("roles4",{}).get(uid)=="read"
     with ask:
-        st.caption("Elige qué datos del proyecto quieres incluir antes de preguntar.")
+        st.caption("Elige el contexto antes de preguntar. Para añadir históricos, activa la consulta en Competidores.")
         opciones=st.multiselect(tr("Contexto adicional","Additional context"),["Notas","Conversación","Informes","Calendario","Último cruce","Recuerdos","Decisiones","Revisiones"],
-            default=["Notas","Conversación"],key=f"opciones6_{uid}")
+            default=[],key=f"opciones6_{uid}")
         especialista=st.selectbox(tr("Especialista","Specialist"),list(ROLES4))
         st.caption(tr(f"{len(recuerdos63(p))}/8 recuerdos fijados. Activa Recuerdos, Decisiones o Revisiones para usarlos. Las conversaciones e informes anteriores pueden contener información ya citada.",
                       f"{len(recuerdos63(p))}/8 pinned memories. Enable Recuerdos, Decisiones or Revisiones to use them. Prior chats and reports can include earlier citations."))
@@ -5372,8 +5439,9 @@ def copiloto():
                 dias=c2.selectbox("Días completos (UTC)",[7,14,30,90],index=2,key=f"dias6_{indice}")
                 activos=st.multiselect("Juegos de la consulta",ids,default=ids,format_func=nombres_r.get,
                                         key=f"consulta6_{indice}_{'_'.join(map(str,ids))}")
-                st.caption("Lectura al seleccionar fuentes y juegos. Hasta dos consultas parametrizadas, con caché de 15 minutos y límite de 256 MiB facturables por consulta. En demo se usan datos locales.")
-                for tabla_bq in seleccion:
+                cargar=st.toggle("Incluir históricos en el análisis",value=False,key="hist70_"+uid)
+                st.caption("Con la opción activa se consultan las fuentes y juegos seleccionados. Hasta dos consultas parametrizadas, con caché de 15 minutos y límite de 256 MiB facturables por consulta. En demo se usan datos locales.")
+                for tabla_bq in (seleccion if cargar else []):
                     if not activos:
                         continue
                     try:
@@ -5406,7 +5474,7 @@ def copiloto():
         if b.button(tr("Guardar estrategia en Informes","Save strategy in Reports"),disabled=lectura) and not lectura:
             if informe not in p["informes"]:
                 p["informes"].append(informe)
-            st.success("Disponible en Informes y en el dossier HTML.")
+            st.success("Disponible en Informes y en el dossier interno.")
     with ask:
         st.markdown(tr("#### Pregunta sobre tu juego","#### Ask about your game"))
         contexto={"juego":p["nombre"],"fecha":str(hoy),"demo":DEMO,"evidencia":fuentes,"especialista":especialista}
@@ -5431,7 +5499,7 @@ def copiloto():
         if "Último cruce" in opciones:
             contexto["cruce"]=p["v4"].get("cruce") or st.session_state.get("nicho_actual",{})
         usar_ia=st.toggle("Usar "+PROVEEDOR if GEMINI_API_KEY else "IA sin configurar · modo local",
-                          value=bool(GEMINI_API_KEY),disabled=not GEMINI_API_KEY,key=f"ia6_{indice}")
+                          value=False,disabled=not GEMINI_API_KEY,key=f"ia6_{uid}")
         if usar_ia:
             st.caption("Al preguntar se envían tu consulta, la ficha activa, las evidencias y el contexto elegido. Se validan los identificadores de fuente. Revisa la interpretación antes de invertir.")
         else:
@@ -5544,7 +5612,7 @@ def operar4(p,tesoro,wishes):
             for i,(k,t) in enumerate([("cash",tr("Caja €","Cash €")),("burn",tr("Gasto mensual €","Monthly costs €")),
                                        ("inflow",tr("Ingresos mensuales €","Monthly income €")),("months",tr("Meses pendientes","Months left"))]):
                 inputs[k]=cols[i].number_input(t,0,120 if k=="months" else 10**10,value=v[k])
-            if st.form_submit_button(tr("Guardar tesorería","Save cash plan")):
+            if st.form_submit_button(tr("Guardar tesorería","Save cash plan"),disabled=lectura66(p)):
                 v.update(inputs)
         with st.expander(tr("Gasto real acumulado","Actual spending")):
             st.caption(tr("Incluye solo gastos de este juego. Reparte los costes compartidos una sola vez. Deja el campo vacío si no tienes datos.",
@@ -6088,7 +6156,7 @@ def auditoria4(p,juegos):
                     st.dataframe(df.groupby("Tema")[["Muestra","Menciones","Peticiones"]].sum().sort_values("Peticiones",ascending=False))
                     st.dataframe(df,hide_index=True)
                     st.caption("Búsqueda léxica en español e inglés, hasta 100 extractos por título. Peticiones aproximadas. Un comentario puede contener varios temas.")
-                    st.download_button("CSV · funciones",df.to_csv(index=False),"features.csv")
+                    st.download_button("CSV · funciones",csv66(df,","),"features.csv")
     if len(juegos)>0:
         with st.expander(tr("Radar de posicionamiento","Positioning radar"),expanded=avanzado5):
             import plotly.graph_objects as go
@@ -6242,12 +6310,12 @@ def sincronizar66(p,estados,hoy):
                 estado66(r,estado,r["notes"],hoy,r.get("follow66",""))
 
 
-def csv66(df):
+def csv66(df,sep=";"):
     tabla=df.copy()
     for col in tabla.columns:
         if not pd.api.types.is_numeric_dtype(tabla[col]):
             tabla[col]=tabla[col].map(lambda x:"'"+x if isinstance(x,str) and x.lstrip().startswith(("=","+","-","@")) else x)
-    return tabla.to_csv(index=False,sep=";").encode("utf-8-sig")
+    return tabla.to_csv(index=False,sep=sep).encode("utf-8-sig")
 
 
 def balance66(campanas,hoy,dias):
@@ -6635,7 +6703,7 @@ def pitch4(p):
     precios=refs.loc[refs.precio_eur>0,"precio_eur"]
     med=f"{precios.median():.2f} EUR" if len(precios) else "N/D"
     ref=" · ".join(refs.nombre.head(5).tolist()) or t("Pendiente de seleccionar","Select comparable titles")
-    comp=math.ceil(p["presupuesto"]/(.56*p["precio"])) if p["precio"]>0 else None
+    comp=math.ceil(p["presupuesto"]/estimacion70(p["precio"])) if p["precio"]>0 else None
     proyeccion=t("Modelo gratuito. Definir monetización.","Free model. Define monetization.")
     if comp is not None:
         proyeccion=t(f"{comp:,} compras para recuperar costes si el neto es el 56 % del PVP.",f"{comp:,} purchases to break even at 56% of the list price.")
@@ -6831,6 +6899,20 @@ def alertas4(p):
         st.caption("Los avisos externos requieren notify.py y un destino configurado en el servidor. No se envían automáticamente desde esta pantalla.")
 
 
+def precios_avisos70(h,hoy):
+    grupos={hoy:{},hoy-timedelta(days=1):{}}
+    if not h.empty:
+        h=h.copy()
+        for k in ("dia","origen"):
+            h[k]=pd.to_datetime(h[k],utc=True,errors="coerce")
+        h=h.dropna(subset=["dia","origen","app_id"]).sort_values("origen")
+        for r in h.itertuples():
+            dia=r.dia.date()
+            if dia in grupos and r.origen.date()==dia:
+                grupos[dia][int(r.app_id)]={k:getattr(r,k) if pd.notna(getattr(r,k)) else None for k in ("precio","resenas")}
+    return grupos[hoy],grupos[hoy-timedelta(days=1)]
+
+
 def avisos4(p):
     plan=plan_avisos(p)
     if not plan["rules"]:
@@ -6844,14 +6926,12 @@ def avisos4(p):
             pulso[int(x.app_id)]={k:float(n) if pd.notna(n) else None for k,n in (("Steam",x.jugadores_steam),("Twitch",x.espectadores_twitch))}
     if tipos&{"Reseñas","Oferta"}:
         hoy=datetime.now(timezone.utc).date()
-        for i in sorted(ids)[:10]:
-            h=serie_bq("historico_precios",i)
-            if h.empty:
-                continue
-            for d,grupo in [(hoy,actual),(hoy-timedelta(days=1),pasado)]:
-                q=h[h.dia.dt.date==d]
-                if not q.empty:
-                    grupo[i]={k:q[k].iloc[-1] if pd.notna(q[k].iloc[-1]) else None for k in ("precio","resenas")}
+        if ids:
+            try:
+                h=precios57(tuple(sorted(ids)[:10]),hoy,DEMO)
+                actual,pasado=precios_avisos70(h,hoy)
+            except Exception as exc:
+                st.warning(f"Avisos de precios y reseñas no disponibles ({type(exc).__name__}).")
     if "Creador" in tipos:
         h=serie_bq("historico_streamers")
         if not h.empty:
@@ -6908,15 +6988,10 @@ def viabilidad54(p,cal,hoy):
         add("pendiente",tema,tr("PVP gratuito. La venta de copias no permite estimar la recuperación.","Free game. Unit sales cannot establish break-even."),tr("Revisar monetización","Review monetization"),5,0)
     else:
         try:
-            plan=json.loads(p["planes"][-1])
-            neto=plan["neto"]
+            plan,unidad=plan70(p)
+            neto=float(unidad)
             ventas=plan["ventas"]
-            if (plan["pvp"]!=precio or plan["coste"]!=coste or type(neto) not in (int,float)
-                or not 0<neto<=precio or not math.isfinite(coste/neto)
-                or not isinstance(ventas,list) or len(ventas)!=3
-                or not all(type(x)==int and x>=0 for x in ventas) or ventas!=sorted(ventas)):
-                raise ValueError
-            umbral=math.ceil(coste/neto)
+            umbral=math.ceil(coste/unidad)
             falta=max(0,umbral-ventas[1])
             detalle=tr(f"Escenario central del año 1 · {ventas[1]:,} ventas frente a {umbral:,} necesarias con {neto:.3f} € netos por copia.",
                        f"Year 1 base case · {ventas[1]:,} sales vs {umbral:,} required at €{neto:.3f} net per copy.")
@@ -7353,7 +7428,7 @@ def tabla61(datos,uid):
         tabla.columns=tr(["Fecha","Estreno","Nota","Áreas","Medidas","Wishlists","Meta","Hitos","Críticos pendientes"],
                          ["Date","Launch","Score","Areas","Measured","Wishlists","Target","Milestones","Critical due"])
         st.dataframe(tabla.head(10),hide_index=True,width="stretch")
-        st.download_button(tr("Descargar revisiones CSV","Download reviews CSV"),tabla.to_csv(index=False,sep=";").encode("utf-8-sig"),
+        st.download_button(tr("Descargar revisiones CSV","Download reviews CSV"),csv66(tabla),
                            "revisiones.csv","text/csv",key="csv61_"+uid)
 
 
@@ -7473,7 +7548,7 @@ def acciones4(p,consulta=""):
             dinero=st.number_input(tr("Presupuesto propuesto €","Proposed budget €"),0,value=p["presupuesto"],key="simulador4")
             if p["precio"]>0:
                 neto=p["precio"]*.56
-                umbral=math.ceil(dinero/neto)
+                umbral=math.ceil(dinero/estimacion70(p["precio"]))
                 tabla,dist=escenarios(dinero,neto,[round(umbral*.5),umbral,2*umbral],0)
                 st.dataframe(tabla,hide_index=True)
                 st.caption("Supuesto del 56 %. Escenarios al 50 %, 100 % y 200 % del umbral. Se guarda como informe, sin alterar tu presupuesto.")
@@ -7500,7 +7575,7 @@ def acciones4(p,consulta=""):
                 else:
                     sin_hist()
         else:
-            st.download_button("Preparar dossier HTML",dossier(p),"estudio.html","text/html")
+            st.download_button("Dossier para compartir",dossier(p),"estudio.html","text/html")
             st.button("Abrir PowerPoint y PDF",on_click=ir5,args=(8,1))
 
 
@@ -7690,6 +7765,15 @@ def guia5():
         b.button(tr("Anterior","Back"),on_click=paso5,args=(-1,),disabled=pos==0,width="stretch")
         c.button(tr("Continuar","Continue") if pos<n-1 else tr("Terminar","Finish"),on_click=paso5,args=(1,),type="primary",width="stretch")
 
+def pagina70(datos,clave):
+    if len(datos)<=10:
+        return enumerate(datos)
+    pagina=st.selectbox(tr("Página","Page"),range(math.ceil(len(datos)/10)),
+        format_func=lambda i:f"{i*10+1}–{min(len(datos),i*10+10)} / {len(datos)}",key=clave)
+    inicio=pagina*10
+    return enumerate(datos[inicio:inicio+10],inicio)
+
+
 def informes5(p):
     docs,planes=tabs5(9)
     with docs:
@@ -7699,17 +7783,17 @@ def informes5(p):
         textos=[x for x in reversed(p["informes"]) if normal_texto5(filtro) in normal_texto5(x)]
         if not textos:
             st.info(tr("Sin resultados. Puedes guardar comparativas en Benchmark y respuestas en AI Copilot.","No results. Save comparisons in Benchmark and answers in AI Copilot."))
-        for j,txt in enumerate(textos):
+        for j,txt in pagina70(textos,"docs70_"+p["v4"]["uid"]):
             with st.expander(f"{len(textos)-j:02d} // "+txt.strip().split("\n")[0][:85]):
                 st.text(txt)
                 st.download_button(tr("Descargar texto","Download text"),txt,f"informe-{j+1}.txt",key=f"inf5_{j}")
         a,b=st.columns(2)
-        a.download_button(tr("Dossier del proyecto","Project dossier"),dossier(p),"publisher.html","text/html",width="stretch")
+        a.download_button(tr("Dossier para compartir","Shareable brief"),dossier(p),"publisher.html","text/html",width="stretch")
         enlace5(b,8,1,"ppt5","PowerPoint / PDF")
     with planes:
         if not p["planes"]:
             st.caption(tr("Guarda un escenario en el simulador para verlo aquí.","Save a simulation to see it here."))
-        for i,raw in enumerate(reversed(p["planes"])):
+        for i,raw in pagina70(p["planes"][::-1],"planes70_"+p["v4"]["uid"]):
             with st.expander(f"Quest Mode · {len(p['planes'])-i}",expanded=avanzado5 or i==0):
                 try:
                     dato=json.loads(raw)
@@ -7767,7 +7851,9 @@ def interfaz4():
                 cargar_pulso_vivo.clear()
                 cargar_calendario.clear()
                 cargar_historico_pulso.clear()
-                serie_bq.clear()
+                _serie70.clear()
+                precios57.clear()
+                leer_6p.clear()
                 st.session_state.pop("sem59_actividad",None)
                 importadas41.clear()
                 etiquetas_extra.clear()
@@ -8077,7 +8163,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 6.7</div>
+            <div class="crt-insert-coin">VERSION 7.0</div>
         </div>
 
     </div>
@@ -8110,10 +8196,10 @@ interfaz4()
 if st.session_state.get("roles4",{}).get(proyecto["v4"]["uid"])=="read":
     st.info("Solo lectura · puedes explorar una copia temporal. Los cambios no se guardan en la nube.")
 if st.session_state.get("anterior")!=(indice,proyecto["v4"]["uid"]):
-    for key in ["ultimo_informe_b2b","nicho_actual","top_fechas","sim_precio","sim_tags","idea_tags","idea_pvp","comp_sel_catalogo","comp_juego_extra","muestra_v3"]:
+    for key in ["firma_b2b","diagnostico_nichos_ia","diagnostico_pulso_ia","firma_n","consulta_inf5","pendiente_inf5","cruce_ui","ultimo_par","sem59_actividad","muestras64","ultimo_informe_b2b","nicho_actual","top_fechas","sim_precio","sim_tags","idea_tags","idea_pvp","comp_sel_catalogo","comp_juego_extra","muestra_v3"]:
         st.session_state.pop(key,None)
     for key in list(st.session_state):
-        if str(key).startswith(("accion4","simulador4","audit4","opciones6_","pregunta6_","fuentes6_","consulta6_","dias6_","ia6_","task_","contactos_","nichos_tags","sim_","mix_","FormSubmitter:proyecto_")):
+        if str(key).startswith(("accion4","simulador4","audit4","opciones6_","pregunta6_","fuentes6_","consulta6_","dias6_","ia6_","hist70_","interno70_","task_","contactos_","nichos_tags","sim_","mix_","FormSubmitter:proyecto_")):
             st.session_state.pop(key,None)
     st.session_state["anterior"]=(indice,proyecto["v4"]["uid"])
 if b.button(tr("Buscar · Ctrl+K","Search · Ctrl+K"),key="find5",shortcut="Ctrl+K",icon=":material/search:",width="stretch"):
@@ -8145,14 +8231,28 @@ section[data-testid="stSidebar"] [class*=st-key-side4] button p{font:700 16px "C
 [data-testid="stMain"] button p{white-space:normal;overflow-wrap:anywhere}
 [data-testid="stMain"] .stText{white-space:pre-wrap;overflow-wrap:anywhere}
 .crt-title-row{flex-wrap:wrap}}
+[data-testid="stMain"] :is(button,a,input,textarea):focus-visible{outline:3px solid #ffe12b!important;outline-offset:3px}
+[data-testid="stMain"] [data-testid="stCaptionContainer"] p{color:var(--text-soft,#b4bfdb)}
+@media(max-width:720px){
+[data-testid="stMain"] .block-container{padding-inline:1rem!important}
+[data-testid="stMain"] :is(.stButton,.stDownloadButton,.stLinkButton) :is(button,a){width:100%;height:auto!important;min-height:44px;padding:.55rem .65rem}
+[data-testid="stMain"] :is(.stButton,.stDownloadButton,.stLinkButton) p{white-space:normal!important;overflow-wrap:anywhere;line-height:1.35}
+[data-testid="stMain"] [role="tablist"]{overflow-x:auto;gap:.45rem;scroll-padding-inline:1rem}
+[data-testid="stMain"] [role="tab"]{min-height:44px;flex-shrink:0}
+[data-testid="stMain"] :is(h1,h2,h3){overflow-wrap:anywhere}
+}
 </style>""",unsafe_allow_html=True)
 with st.sidebar:
     if not DEMO:
         ultima_catalogo=pd.to_datetime(df_cat.ultima_actualizacion,utc=True,errors="coerce").max()
         if pd.isna(ultima_catalogo) or pd.Timestamp.now(tz="UTC")-ultima_catalogo>pd.Timedelta(days=2):
             st.warning("Catálogo sin actualización en las últimas 48 horas. Comprueba el proceso de precios y reseñas.")
-        st.caption(("🟠 BigQuery · " if fallos60 else "🟢 BigQuery · ")+("🟡 Twitch configurado" if TWITCH_CLIENT_ID else "⚪ Twitch sin clave")+" · "+("🟡 IA configurada" if GEMINI_API_KEY else "⚪ IA sin clave")+" · Steam bajo demanda")
+        st.caption(("🟠 BigQuery · " if fallos60 else "🟢 BigQuery · ")+("🟡 Twitch configurado" if TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET else "⚪ Twitch sin clave")+" · "+("🟡 IA configurada" if GEMINI_API_KEY else "⚪ IA sin clave")+" · Steam bajo demanda")
+        if motor70 and motor70["fallo"]:
+            st.warning("Recolector integrado · "+motor70["fallo"])
         with st.expander(tr("Comprobar conexiones","Check connections")):
+            if motor70:
+                st.caption("Última comprobación del recolector integrado · "+motor70["hora"])
             if GEMINI_API_KEY:
                 st.caption(f"IA · {PROVEEDOR} · {MODELO_IA}")
                 if st.button("Probar solo IA", key="ping_ia"):
@@ -8211,19 +8311,21 @@ elif seccion==MODULOS_NAV[10]:
     enlace5(st,1,0,"fav5",tr("Comparar juegos","Compare games"))
 elif seccion==MODULOS_NAV[11]:
     avisos,reglas=tabs5(11)
-    with avisos:
-        mensajes=avisos4(proyecto)
-        if not mensajes:
-            st.caption(tr("Sin avisos del proyecto.","No project alerts."))
-        for msg in mensajes:
-            st.text(msg)
-        alertas()
+    if avisos.open:
+        with avisos:
+            mensajes=avisos4(proyecto)
+            if not mensajes:
+                st.caption(tr("Sin avisos del proyecto.","No project alerts."))
+            for msg in mensajes:
+                st.text(msg)
+            alertas()
     with reglas:
         alertas4(proyecto)
 elif seccion=="START":
     inicio5=tabs5(0)
     with inicio5[0]:
-        tablero4(proyecto)
+        if inicio5[0].open:
+            tablero4(proyecto)
     with inicio5[1]:
         if inicio5[1].open:
             portada()
@@ -8478,7 +8580,7 @@ elif seccion == "1P // BENCHMARK":
                         )
                         st.download_button(
                             label="Descargar directorio de streamers (CSV)",
-                            data=df_st_vista.to_csv(index=False).encode("utf-8-sig"),
+                            data=csv66(df_st_vista,","),
                             file_name="directorio_streamers_referentes.csv",
                             mime="text/csv",
                         )
@@ -8508,7 +8610,7 @@ elif seccion == "1P // BENCHMARK":
                 ])
                 st.download_button(
                     label="Descargar comparativa completa (CSV)",
-                    data=df_comp_export.to_csv(index=False).encode("utf-8-sig"),
+                    data=csv66(df_comp_export,","),
                     file_name="comparativa_referentes_steam_twitch.csv",
                     mime="text/csv",
                 )
@@ -8602,17 +8704,18 @@ elif seccion == "1P // BENCHMARK":
                     ("-35 % (Rebajas estacionales)", 0.35),
                     ("-50 % (Catálogo maduro)", 0.50),
                 ]
+                st.caption("Cada fila supone todas las ventas en ese tramo, región al 100 %, sin devoluciones ni publisher. El umbral usa el neto sin redondear.")
                 filas_rebajas = []
                 for etiqueta_tramo, d_pct in tramos_descuento:
                     pvp_tramo = round(precio_objetivo * (1.0 - d_pct), 2)
-                    base_sin_iva = pvp_tramo / (1.0 + (iva_medio_pct / 100.0))
-                    neto_estudio = round(base_sin_iva * 0.70, 2)
-                    copias_breakeven = math.ceil(meta_presupuesto / neto_estudio) if neto_estudio > 0 else 0
+                    unidad_tramo = neto70(pvp_tramo,[100,0,0,0],100,iva_medio_pct)
+                    neto_estudio = float(unidad_tramo)
+                    copias_breakeven = math.ceil(meta_presupuesto / unidad_tramo) if unidad_tramo else 0
                     cobertura_pct = round(((unidades_previstas * neto_estudio) / meta_presupuesto) * 100, 1) if meta_presupuesto > 0 else 0.0
                     filas_rebajas.append({
                         "Tramo comercial": etiqueta_tramo,
                         "PVP jugador (€)": f"{pvp_tramo:.2f} €",
-                        "Neto estudio / copia (€)": f"{neto_estudio:.2f} €",
+                        "Neto estudio / copia (€)": f"{neto_estudio:.4f} €",
                         "Copias break-even": f"{copias_breakeven:,}" if copias_breakeven > 0 else "N/A",
                         f"Cobertura ({unidades_previstas:,} uds.)": f"{cobertura_pct} %",
                     })
@@ -8645,7 +8748,7 @@ elif seccion == "1P // BENCHMARK":
                     st.info(plan)
             if valido and precio_objetivo>0:
                 panel_pvp53(proyecto,precio_objetivo,mix,regional,iva_medio_pct,meta_presupuesto,semana,anual,unidades_previstas)
-            if st.button("Guardar concepto, etiquetas y PVP en My Studio"):
+            if st.button("Guardar concepto, etiquetas y PVP en My Studio",disabled=lectura66(proyecto)):
                 aplicar56(proyecto,"Benchmark · PVP",concepto=notas_proyecto,etiquetas=list(tags_proyecto),precio=precio_objetivo)
                 st.success("Datos disponibles en AI Copilot. El objetivo de recuperación no cambia el presupuesto guardado.")
             financiero(precio_objetivo,mix,regional,iva_medio_pct,notas_proyecto,tags_proyecto)
@@ -8664,7 +8767,7 @@ elif seccion == "1P // BENCHMARK":
                 resumen_contexto = contexto.nlargest(40, "juegos_publicados").round(2).to_string(index=False)
                 modo_str = "Con modo cooperativo/multijugador" if tiene_coop else "Para un jugador (Singleplayer)"
                 tags_str = ", ".join(tags_proyecto) if tags_proyecto else "General Indie"
-                neto_lanzamiento = round((precio_objetivo * regional / 100 / (1.0 + (iva_medio_pct / 100.0))) * 0.70, 2)
+                neto_lanzamiento = float(neto70(precio_objetivo,[100,0,0,0],regional,iva_medio_pct))
 
                 prompt = f"""
                 Eres un analista senior de mercado de videojuegos indie (B2B).
@@ -8788,8 +8891,10 @@ elif seccion == "2P // NICHOS":
             st.info("Sin fichas en el catálogo para "+", ".join(t for t in etiquetas_sel if not conteo_cat41[t])+". El ranking solo incluye etiquetas con resultados.")
     lugar41=tabs2[0].container()
     tendencias5()
-    mercado4(proyecto)
-    nichos_v3()
+    if any(tabs2[k].open for k in (0,3,4)):
+        mercado4(proyecto)
+    if tabs2[1].open:
+        nichos_v3()
     with tabs2[0]:
         with st.expander("Ajustar pesos relativos y consultar el método",expanded=avanzado5):
             pesos = [c.number_input(k, 0, 100, v, key=f"{perfil}_{k}") for c, k, v in
@@ -8798,324 +8903,327 @@ elif seccion == "2P // NICHOS":
                 st.warning("Todos los pesos son cero. Se aplican los valores del perfil.")
                 pesos = PERFILES[perfil]
             st.caption("Media ponderada de satisfacción, baja oferta (0 a 120 juegos), audiencia (hasta 15.000) y demanda logarítmica (mediana hasta 1.000 reseñas). Las reseñas aproximan demanda. El filtro cambia la muestra y la oferta medida. El perfil de éxito no predice ventas.")
-    with tabs2[5]:
-        with st.expander("Etiquetas // Completar un juego en BigQuery",expanded=True):
-            opciones = dict(zip(df_cat.app_id, df_cat.nombre))
-            if opciones:
-                aid = st.selectbox("Juego del catálogo", list(opciones), format_func=lambda i: f"{opciones[i]} · {i}")
-                actuales = tags_por_id[aid]
-                nuevas = st.multiselect("Etiquetas del juego", todas_etiquetas_global, default=actuales,
-                                        accept_new_options=True, key=f"editar_{aid}")
-                st.caption("Se guardan en etiquetas_arcade y se combinan con el catálogo original. Requiere permisos de escritura.")
-                clave_edicion = st.secrets.get("ARCADE_EDIT_PIN", "") if usar_secrets else os.getenv("ARCADE_EDIT_PIN", "")
-                autorizado = False
-                if not clave_edicion or DEMO:
-                    st.caption("Edición remota desactivada. Requiere ARCADE_EDIT_PIN y BigQuery.")
-                if clave_edicion and not DEMO:
-                    import hmac
-                    entrada = st.text_input("PIN de edición", type="password")
-                    autorizado = hmac.compare_digest(entrada.encode(), str(clave_edicion).encode())
-                if st.button("Guardar etiquetas en BigQuery", disabled=not autorizado):
-                    try:
-                        guardar_etiquetas(aid, etiquetas(nuevas))
-                    except Exception as error:
-                        st.error(f"No se pudo guardar en BigQuery ({type(error).__name__}). Comprueba permisos y esquema.")
-                    else:
-                        recargar4()
+    if tabs2[5].open:
+        with tabs2[5]:
+            with st.expander("Etiquetas // Completar un juego en BigQuery",expanded=True):
+                opciones = dict(zip(df_cat.app_id, df_cat.nombre))
+                if opciones:
+                    aid = st.selectbox("Juego del catálogo", list(opciones), format_func=lambda i: f"{opciones[i]} · {i}")
+                    actuales = tags_por_id[aid]
+                    nuevas = st.multiselect("Etiquetas del juego", todas_etiquetas_global, default=actuales,
+                                            accept_new_options=True, key=f"editar_{aid}")
+                    st.caption("Se guardan en etiquetas_arcade y se combinan con el catálogo original. Requiere permisos de escritura.")
+                    clave_edicion = st.secrets.get("ARCADE_EDIT_PIN", "") if usar_secrets else os.getenv("ARCADE_EDIT_PIN", "")
+                    autorizado = False
+                    if not clave_edicion or DEMO:
+                        st.caption("Edición remota desactivada. Requiere ARCADE_EDIT_PIN y BigQuery.")
+                    if clave_edicion and not DEMO:
+                        import hmac
+                        entrada = st.text_input("PIN de edición", type="password")
+                        autorizado = hmac.compare_digest(entrada.encode(), str(clave_edicion).encode())
+                    if st.button("Guardar etiquetas en BigQuery", disabled=not autorizado):
+                        try:
+                            guardar_etiquetas(aid, etiquetas(nuevas))
+                        except Exception as error:
+                            st.error(f"No se pudo guardar en BigQuery ({type(error).__name__}). Comprueba permisos y esquema.")
+                        else:
+                            recargar4()
 
-    df_exploded = (
-        df_cat.explode("tags")
-        .rename(columns={"tags": "etiqueta"})
-        .merge(df_pulso_resumen, on="app_id", how="left")
-    )
-    df_exploded["jugadores_steam"] = df_exploded["jugadores_steam"].fillna(0)
-    df_exploded["espectadores_twitch"] = df_exploded["espectadores_twitch"].fillna(0)
+    if tabs2[0].open:
+        df_exploded = (
+            df_cat.explode("tags")
+            .rename(columns={"tags": "etiqueta"})
+            .merge(df_pulso_resumen, on="app_id", how="left")
+        )
+        df_exploded["jugadores_steam"] = df_exploded["jugadores_steam"].fillna(0)
+        df_exploded["espectadores_twitch"] = df_exploded["espectadores_twitch"].fillna(0)
 
-    condicion = (df_exploded.total_resenas >= minimo) & (df_exploded["etiqueta"].isin(etiquetas_sel)) & (df_exploded["precio_eur"] <= precio_max)
-    if solo_pago:
-        condicion = condicion & (df_exploded["precio_eur"] > 0)
-    df_filtrado = df_exploded[condicion]
+        condicion = (df_exploded.total_resenas >= minimo) & (df_exploded["etiqueta"].isin(etiquetas_sel)) & (df_exploded["precio_eur"] <= precio_max)
+        if solo_pago:
+            condicion = condicion & (df_exploded["precio_eur"] > 0)
+        df_filtrado = df_exploded[condicion]
 
-    with tabs2[0]:
-        if df_filtrado.empty:
-            lugar41.warning("Sin resultados. Revisa las etiquetas y baja el mínimo de reseñas para habilitar el diagnóstico.")
-            lugar41.button("🤖 DIAGNOSTICAR ESTOS NICHOS CON IA",disabled=True)
-        else:
-            filas_nichos = []
-            for et, grp in df_filtrado.groupby("etiqueta"):
-                grp_unicos = grp.drop_duplicates(subset=["app_id"])
-                tw_sum = int(grp_unicos["espectadores_twitch"].sum())
-                st_sum = int(grp_unicos["jugadores_steam"].sum())
-                val_p = round(satisfaccion_ponderada(grp), 1)
-                n_j = grp_unicos["app_id"].nunique()
-                demanda = float(grp_unicos.total_resenas.median())
-                p25, p75 = grp_unicos.precio_eur.quantile([.25,.75])
-                filas_nichos.append({
-                    "etiqueta": et,
-                    "juegos_publicados": n_j,
-                    "valoracion_media": val_p,
-                    "precio_mediano": float(grp_unicos["precio_eur"].median()),
-                    "precio_medio": float(grp_unicos["precio_eur"].mean()),
-                    "jugadores_steam": st_sum,
-                    "espectadores_twitch": tw_sum,
-                    "mediana_reseñas": demanda, "P25 €": p25, "P75 €": p75,
-                    "score_arcade": calcular_score_nicho_arcade(val_p, n_j, tw_sum, demanda, pesos),
-                })
-            resumen_nichos = pd.DataFrame(filas_nichos).sort_values("score_arcade", ascending=False)
-
-            audiencia_unica = int(df_filtrado.drop_duplicates("app_id").espectadores_twitch.sum())
-            st.caption("El 50 % central de los precios observados se sitúa entre P25 y P75. Compara también el tamaño de la muestra.")
-            st.dataframe(resumen_nichos.round(2), hide_index=True, width="stretch")
-            firma_n = (perfil, tuple(pesos), minimo, resumen_nichos.to_json())
-            if firma_n != st.session_state.get("firma_n"):
-                st.session_state.pop("diagnostico_nichos_ia", None)
-                st.session_state["firma_n"] = firma_n
-            mejor_val = resumen_nichos.sort_values("valoracion_media", ascending=False).iloc[0]
-            menor_comp = resumen_nichos.sort_values("juegos_publicados", ascending=True).iloc[0]
-            top_score_row = resumen_nichos.iloc[0]
-            sat_delta = f"{mejor_val['valoracion_media']:.1f} %" if mejor_val["valoracion_media"] > 0 else "Sin reseñas en BD"
-
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric("Juegos en la muestra", f"{df_filtrado['app_id'].nunique():,}")
-            m2.metric("Mayor satisfacción", mejor_val["etiqueta"], sat_delta)
-            m3.metric("Menor saturación", menor_comp["etiqueta"], f"{int(menor_comp['juegos_publicados'])} títulos")
-            m4.metric(
-                "Twitch en selección",
-                f"{audiencia_unica:,}",
-                f"Top: {top_score_row['etiqueta']}",
-            )
-
-            st.write("")
-            col_g1, col_g2 = st.columns(2, gap="large")
-            with col_g1:
-                st.markdown("#### CRT Radar // Saturación vs. Satisfacción")
-                fig_scatter = px.scatter(
-                    resumen_nichos,
-                    x="juegos_publicados",
-                    y="valoracion_media",
-                    size="precio_mediano",
-                    color="etiqueta",
-                    text="etiqueta",
-                    color_discrete_sequence=PALETA_ARCADE,
-                    hover_data={"espectadores_twitch": True, "jugadores_steam": True, "score_arcade": True},
-                    labels={
-                        "juegos_publicados": "Competencia (Nº de juegos)",
-                        "valoracion_media": "Satisfacción ponderada (%)",
-                        "espectadores_twitch": "Twitch vivo",
-                        "jugadores_steam": "Steam vivo",
-                        "score_arcade": "Score Arcade",
-                    },
-                    height=420,
-                )
-                fig_scatter.add_hline(
-                    y=resumen_nichos["valoracion_media"].median(),
-                    line_dash="dot",
-                    line_color="#FF2A6D",
-                )
-                fig_scatter.add_vline(
-                    x=resumen_nichos["juegos_publicados"].median(),
-                    line_dash="dot",
-                    line_color="#FFD700",
-                )
-                fig_scatter.update_traces(textposition="top center", textfont=dict(color="#F5F7FF", size=12))
-                st.plotly_chart(estilar_grafico(fig_scatter), width="stretch")
-
-            with col_g2:
-                st.markdown("#### CRT Spectrum // Distribución de Precios (€)")
-                fig_box = px.box(
-                    df_filtrado,
-                    x="etiqueta",
-                    y="precio_eur",
-                    color="etiqueta",
-                    color_discrete_sequence=PALETA_ARCADE,
-                    labels={"etiqueta": "Subgénero", "precio_eur": "Precio (€)"},
-                    height=420,
-                )
-                fig_box.update_layout(showlegend=False)
-                st.plotly_chart(estilar_grafico(fig_box), width="stretch")
-
-            st.markdown("#### Sweet Spot // Tramos de Precio vs. Satisfacción y Audiencia")
-            df_unicos_f = df_filtrado.drop_duplicates(subset=["app_id"]).copy()
-            df_unicos_f["tramo_precio"] = pd.cut(
-                df_unicos_f["precio_eur"],
-                bins=[-0.01, 0.0, 9.99, 14.99, 19.99, 29.99, 1000.0],
-                labels=["0 € (F2P)", "0,01–9,99 €", "10–14,99 €", "15–19,99 €", "20–29,99 €", "30+ €"],
-            )
-            filas_tramos = []
-            for tramo, grp_t in df_unicos_f.groupby("tramo_precio", observed=False):
-                if grp_t.empty:
-                    continue
-                filas_tramos.append({
-                    "Tramo de precio": str(tramo),
-                    "Juegos": int(grp_t["app_id"].nunique()),
-                    "Satisfacción ponderada (%)": round(satisfaccion_ponderada(grp_t), 1),
-                    "Espectadores Twitch": int(grp_t["espectadores_twitch"].sum()),
-                })
-            df_tramos = pd.DataFrame(filas_tramos)
-            if not df_tramos.empty:
-                fig_sweet = px.bar(
-                    df_tramos,
-                    x="Tramo de precio",
-                    y="Satisfacción ponderada (%)",
-                    color="Juegos",
-                    text="Satisfacción ponderada (%)",
-                    color_continuous_scale=["#05D9E8", "#FFD700", "#FF2A6D"],
-                    hover_data={"Espectadores Twitch": True, "Juegos": True},
-                    height=320,
-                )
-                fig_sweet.update_traces(
-                    texttemplate="%{text:.1f}%",
-                    textposition="outside",
-                    textfont=dict(color="#F5F7FF", size=12),
-                )
-                st.plotly_chart(estilar_grafico(fig_sweet), width="stretch")
-
-            exp_c1, exp_c2 = st.columns(2)
-            exp_c1.download_button(
-                label="Exportar métricas por subgénero (CSV)",
-                data=resumen_nichos.round(2).to_csv(index=False).encode("utf-8-sig"),
-                file_name="analisis_nichos_precios_steam.csv",
-                mime="text/csv",
-                width="stretch",
-            )
-            informe_html_nichos = construir_informe_html_arcade(
-                titulo_proyecto="Análisis de Nichos y Precios",
-                kpis_dict={
-                    "Juegos muestra": f"{df_filtrado['app_id'].nunique():,}",
-                    "Top Score Arcade": f"{top_score_row['score_arcade']} ({top_score_row['etiqueta']})",
-                    "Menor saturación": f"{menor_comp['etiqueta']} ({int(menor_comp['juegos_publicados'])})",
-                    "Audiencia Twitch": f"{audiencia_unica:,}",
-                },
-                recomendaciones_txt=st.session_state.get(
-                    "diagnostico_nichos_ia",
-                    f"Nicho líder por Score Arcade: {top_score_row['etiqueta']} ({top_score_row['score_arcade']}/100). "
-                    f"Menor saturación: {menor_comp['etiqueta']} con {int(menor_comp['juegos_publicados'])} títulos.",
-                ),
-                tabla_df=resumen_nichos.round(1),
-            )
-            exp_c2.download_button(
-                label="📄 Descargar informe HTML / PDF",
-                data=informe_html_nichos.encode("utf-8"),
-                file_name="informe_nichos_indiepulse.html",
-                mime="text/html",
-                help="Ábrelo en el navegador y pulsa Ctrl+P → Guardar como PDF",
-                width="stretch",
-            )
-
-            st.write("")
-            with lugar41:
-                n_c1, n_c2 = st.columns([1, 2.2])
-                n_c1.metric(
-                    "SCORE ARCADE TOP NICHO",
-                    f"{top_score_row['score_arcade']} / 100",
-                    top_score_row["etiqueta"],
-                    help="Una nota alta indica mejor equilibrio relativo entre demanda, satisfacción, oferta y Twitch según los pesos elegidos. Comprueba el tamaño de la muestra.",
-                )
-                with n_c2:
-                    if st.button("🤖 DIAGNOSTICAR ESTOS NICHOS CON IA", width="stretch"):
-                        resumen_ia_nichos = resumen_nichos.round(1).to_string(index=False)
-                        fallback_n = (
-                            f"1. **Nicho destacado:** {top_score_row['etiqueta']} (Score {top_score_row['score_arcade']}/100).\n"
-                            f"2. **Hueco menos saturado:** {menor_comp['etiqueta']} con {int(menor_comp['juegos_publicados'])} títulos.\n"
-                            f"3. **Precio de referencia:** mueve el PVP cerca de la mediana de cada subgénero antes de aplicar rebajas."
-                        )
-                        st.session_state["diagnostico_nichos_ia"] = generar_diagnostico_arcade_ia(
-                            "Nichos · Precios y saturación",
-                            resumen_ia_nichos,
-                            fallback_texto=fallback_n,
-                        )
-                    if "diagnostico_nichos_ia" in st.session_state:
-                        st.info(st.session_state["diagnostico_nichos_ia"])
-
-    with tabs2[2]:
-        st.write("")
-        with st.expander("Buscador de Océanos Azules (Cruce de 2 Etiquetas)", expanded=True):
-            oa_c1, oa_c2 = st.columns([2, 1])
-            tag_ancla = oa_c1.selectbox(
-                "Filtrar combinaciones que incluyan una etiqueta:",
-                options=["Todas las combinaciones"] + todas_etiquetas_global,
-                index=0,
-            )
-            min_juegos_par = oa_c2.slider("Mínimo de juegos en la combinación:", 1, 20, 1, step=1)
-
-            df_cat_precio = df_cat[(df_cat["precio_eur"] <= precio_max) & (df_cat.total_resenas >= minimo)].copy()
-            if solo_pago:
-                df_cat_precio = df_cat_precio[df_cat_precio["precio_eur"] > 0]
-
-            calcular_pares=st.toggle("Calcular combinaciones con estos filtros",value=len(df_cat_precio)<1500,help="El cálculo de todas las parejas puede tardar en catálogos grandes. Filtra por etiqueta para reducirlo.")
-            registros_pares = []
-            pares41={}
-            for info_ag in (df_cat_precio.to_dict("records") if calcular_pares else []):
-                tags_limpios = info_ag["tags"]
-                if len(tags_limpios) < 2:
-                    continue
-                for t1, t2 in combinations(tags_limpios, 2):
-                    if tag_ancla != "Todas las combinaciones" and tag_ancla not in (t1, t2):
-                        continue
-                    pares41[f"{t1} + {t2}"]=(t1,t2)
-                    registros_pares.append({
-                        "Combinación": f"{t1} + {t2}",
-                        "Juego": info_ag["nombre"],
-                        "precio_eur": info_ag["precio_eur"],
-                        "total_resenas": info_ag["total_resenas"],
-                        "porcentaje_positivas": info_ag["porcentaje_positivas"],
-                    })
-
-            if not calcular_pares:
-                st.caption("Activa el cálculo para ver el ranking y guardar un cruce.")
-            elif not registros_pares:
-                st.info("No hay pares para estos filtros. Puedes completar las etiquetas al inicio del módulo.")
+        with tabs2[0]:
+            if df_filtrado.empty:
+                lugar41.warning("Sin resultados. Revisa las etiquetas y baja el mínimo de reseñas para habilitar el diagnóstico.")
+                lugar41.button("🤖 DIAGNOSTICAR ESTOS NICHOS CON IA",disabled=True)
             else:
-                df_pares = pd.DataFrame(registros_pares)
-                filas_pares = []
-                for comb, grp in df_pares.groupby("Combinación"):
-                    if len(grp) < min_juegos_par:
-                        continue
-                    val_pond = round(satisfaccion_ponderada(grp), 1)
-                    filas_pares.append({
-                        "Combinación": comb,
-                        "Juegos": int(len(grp)),
-                        "Valoracion_Media": val_pond,
-                        "Mediana reseñas": float(grp.total_resenas.median()),
-                        "Precio_Mediano": round(float(grp["precio_eur"].median()), 2),
-                        "Ejemplos": ", ".join(list(dict.fromkeys(grp["Juego"]))[:3]),
+                filas_nichos = []
+                for et, grp in df_filtrado.groupby("etiqueta"):
+                    grp_unicos = grp.drop_duplicates(subset=["app_id"])
+                    tw_sum = int(grp_unicos["espectadores_twitch"].sum())
+                    st_sum = int(grp_unicos["jugadores_steam"].sum())
+                    val_p = round(satisfaccion_ponderada(grp), 1)
+                    n_j = grp_unicos["app_id"].nunique()
+                    demanda = float(grp_unicos.total_resenas.median())
+                    p25, p75 = grp_unicos.precio_eur.quantile([.25,.75])
+                    filas_nichos.append({
+                        "etiqueta": et,
+                        "juegos_publicados": n_j,
+                        "valoracion_media": val_p,
+                        "precio_mediano": float(grp_unicos["precio_eur"].median()),
+                        "precio_medio": float(grp_unicos["precio_eur"].mean()),
+                        "jugadores_steam": st_sum,
+                        "espectadores_twitch": tw_sum,
+                        "mediana_reseñas": demanda, "P25 €": p25, "P75 €": p75,
+                        "score_arcade": calcular_score_nicho_arcade(val_p, n_j, tw_sum, demanda, pesos),
                     })
+                resumen_nichos = pd.DataFrame(filas_nichos).sort_values("score_arcade", ascending=False)
 
-                if not filas_pares:
-                    st.info("Reduce el mínimo de juegos por combinación para visualizar más cruces de etiquetas.")
+                audiencia_unica = int(df_filtrado.drop_duplicates("app_id").espectadores_twitch.sum())
+                st.caption("El 50 % central de los precios observados se sitúa entre P25 y P75. Compara también el tamaño de la muestra.")
+                st.dataframe(resumen_nichos.round(2), hide_index=True, width="stretch")
+                firma_n = (perfil, tuple(pesos), minimo, resumen_nichos.to_json())
+                if firma_n != st.session_state.get("firma_n"):
+                    st.session_state.pop("diagnostico_nichos_ia", None)
+                    st.session_state["firma_n"] = firma_n
+                mejor_val = resumen_nichos.sort_values("valoracion_media", ascending=False).iloc[0]
+                menor_comp = resumen_nichos.sort_values("juegos_publicados", ascending=True).iloc[0]
+                top_score_row = resumen_nichos.iloc[0]
+                sat_delta = f"{mejor_val['valoracion_media']:.1f} %" if mejor_val["valoracion_media"] > 0 else "Sin reseñas en BD"
+
+                m1, m2, m3, m4 = st.columns(4)
+                m1.metric("Juegos en la muestra", f"{df_filtrado['app_id'].nunique():,}")
+                m2.metric("Mayor satisfacción", mejor_val["etiqueta"], sat_delta)
+                m3.metric("Menor saturación", menor_comp["etiqueta"], f"{int(menor_comp['juegos_publicados'])} títulos")
+                m4.metric(
+                    "Twitch en selección",
+                    f"{audiencia_unica:,}",
+                    f"Top: {top_score_row['etiqueta']}",
+                )
+
+                st.write("")
+                col_g1, col_g2 = st.columns(2, gap="large")
+                with col_g1:
+                    st.markdown("#### CRT Radar // Saturación vs. Satisfacción")
+                    fig_scatter = px.scatter(
+                        resumen_nichos,
+                        x="juegos_publicados",
+                        y="valoracion_media",
+                        size="precio_mediano",
+                        color="etiqueta",
+                        text="etiqueta",
+                        color_discrete_sequence=PALETA_ARCADE,
+                        hover_data={"espectadores_twitch": True, "jugadores_steam": True, "score_arcade": True},
+                        labels={
+                            "juegos_publicados": "Competencia (Nº de juegos)",
+                            "valoracion_media": "Satisfacción ponderada (%)",
+                            "espectadores_twitch": "Twitch vivo",
+                            "jugadores_steam": "Steam vivo",
+                            "score_arcade": "Score Arcade",
+                        },
+                        height=420,
+                    )
+                    fig_scatter.add_hline(
+                        y=resumen_nichos["valoracion_media"].median(),
+                        line_dash="dot",
+                        line_color="#FF2A6D",
+                    )
+                    fig_scatter.add_vline(
+                        x=resumen_nichos["juegos_publicados"].median(),
+                        line_dash="dot",
+                        line_color="#FFD700",
+                    )
+                    fig_scatter.update_traces(textposition="top center", textfont=dict(color="#F5F7FF", size=12))
+                    st.plotly_chart(estilar_grafico(fig_scatter), width="stretch")
+
+                with col_g2:
+                    st.markdown("#### CRT Spectrum // Distribución de Precios (€)")
+                    fig_box = px.box(
+                        df_filtrado,
+                        x="etiqueta",
+                        y="precio_eur",
+                        color="etiqueta",
+                        color_discrete_sequence=PALETA_ARCADE,
+                        labels={"etiqueta": "Subgénero", "precio_eur": "Precio (€)"},
+                        height=420,
+                    )
+                    fig_box.update_layout(showlegend=False)
+                    st.plotly_chart(estilar_grafico(fig_box), width="stretch")
+
+                st.markdown("#### Sweet Spot // Tramos de Precio vs. Satisfacción y Audiencia")
+                df_unicos_f = df_filtrado.drop_duplicates(subset=["app_id"]).copy()
+                df_unicos_f["tramo_precio"] = pd.cut(
+                    df_unicos_f["precio_eur"],
+                    bins=[-0.01, 0.0, 9.99, 14.99, 19.99, 29.99, 1000.0],
+                    labels=["0 € (F2P)", "0,01–9,99 €", "10–14,99 €", "15–19,99 €", "20–29,99 €", "30+ €"],
+                )
+                filas_tramos = []
+                for tramo, grp_t in df_unicos_f.groupby("tramo_precio", observed=False):
+                    if grp_t.empty:
+                        continue
+                    filas_tramos.append({
+                        "Tramo de precio": str(tramo),
+                        "Juegos": int(grp_t["app_id"].nunique()),
+                        "Satisfacción ponderada (%)": round(satisfaccion_ponderada(grp_t), 1),
+                        "Espectadores Twitch": int(grp_t["espectadores_twitch"].sum()),
+                    })
+                df_tramos = pd.DataFrame(filas_tramos)
+                if not df_tramos.empty:
+                    fig_sweet = px.bar(
+                        df_tramos,
+                        x="Tramo de precio",
+                        y="Satisfacción ponderada (%)",
+                        color="Juegos",
+                        text="Satisfacción ponderada (%)",
+                        color_continuous_scale=["#05D9E8", "#FFD700", "#FF2A6D"],
+                        hover_data={"Espectadores Twitch": True, "Juegos": True},
+                        height=320,
+                    )
+                    fig_sweet.update_traces(
+                        texttemplate="%{text:.1f}%",
+                        textposition="outside",
+                        textfont=dict(color="#F5F7FF", size=12),
+                    )
+                    st.plotly_chart(estilar_grafico(fig_sweet), width="stretch")
+
+                exp_c1, exp_c2 = st.columns(2)
+                exp_c1.download_button(
+                    label="Exportar métricas por subgénero (CSV)",
+                    data=csv66(resumen_nichos.round(2),","),
+                    file_name="analisis_nichos_precios_steam.csv",
+                    mime="text/csv",
+                    width="stretch",
+                )
+                informe_html_nichos = construir_informe_html_arcade(
+                    titulo_proyecto="Análisis de Nichos y Precios",
+                    kpis_dict={
+                        "Juegos muestra": f"{df_filtrado['app_id'].nunique():,}",
+                        "Top Score Arcade": f"{top_score_row['score_arcade']} ({top_score_row['etiqueta']})",
+                        "Menor saturación": f"{menor_comp['etiqueta']} ({int(menor_comp['juegos_publicados'])})",
+                        "Audiencia Twitch": f"{audiencia_unica:,}",
+                    },
+                    recomendaciones_txt=st.session_state.get(
+                        "diagnostico_nichos_ia",
+                        f"Nicho líder por Score Arcade: {top_score_row['etiqueta']} ({top_score_row['score_arcade']}/100). "
+                        f"Menor saturación: {menor_comp['etiqueta']} con {int(menor_comp['juegos_publicados'])} títulos.",
+                    ),
+                    tabla_df=resumen_nichos.round(1),
+                )
+                exp_c2.download_button(
+                    label="📄 Descargar informe HTML / PDF",
+                    data=informe_html_nichos.encode("utf-8"),
+                    file_name="informe_nichos_indiepulse.html",
+                    mime="text/html",
+                    help="Ábrelo en el navegador y pulsa Ctrl+P → Guardar como PDF",
+                    width="stretch",
+                )
+
+                st.write("")
+                with lugar41:
+                    n_c1, n_c2 = st.columns([1, 2.2])
+                    n_c1.metric(
+                        "SCORE ARCADE TOP NICHO",
+                        f"{top_score_row['score_arcade']} / 100",
+                        top_score_row["etiqueta"],
+                        help="Una nota alta indica mejor equilibrio relativo entre demanda, satisfacción, oferta y Twitch según los pesos elegidos. Comprueba el tamaño de la muestra.",
+                    )
+                    with n_c2:
+                        if st.button("🤖 DIAGNOSTICAR ESTOS NICHOS CON IA", width="stretch"):
+                            resumen_ia_nichos = resumen_nichos.round(1).to_string(index=False)
+                            fallback_n = (
+                                f"1. **Nicho destacado:** {top_score_row['etiqueta']} (Score {top_score_row['score_arcade']}/100).\n"
+                                f"2. **Hueco menos saturado:** {menor_comp['etiqueta']} con {int(menor_comp['juegos_publicados'])} títulos.\n"
+                                f"3. **Precio de referencia:** mueve el PVP cerca de la mediana de cada subgénero antes de aplicar rebajas."
+                            )
+                            st.session_state["diagnostico_nichos_ia"] = generar_diagnostico_arcade_ia(
+                                "Nichos · Precios y saturación",
+                                resumen_ia_nichos,
+                                fallback_texto=fallback_n,
+                            )
+                        if "diagnostico_nichos_ia" in st.session_state:
+                            st.info(st.session_state["diagnostico_nichos_ia"])
+
+    if tabs2[2].open:
+        with tabs2[2]:
+            st.write("")
+            with st.expander("Buscador de Océanos Azules (Cruce de 2 Etiquetas)", expanded=True):
+                oa_c1, oa_c2 = st.columns([2, 1])
+                tag_ancla = oa_c1.selectbox(
+                    "Filtrar combinaciones que incluyan una etiqueta:",
+                    options=["Todas las combinaciones"] + todas_etiquetas_global,
+                    index=0,
+                )
+                min_juegos_par = oa_c2.slider("Mínimo de juegos en la combinación:", 1, 20, 1, step=1)
+
+                df_cat_precio = df_cat[(df_cat["precio_eur"] <= precio_max) & (df_cat.total_resenas >= minimo)].copy()
+                if solo_pago:
+                    df_cat_precio = df_cat_precio[df_cat_precio["precio_eur"] > 0]
+
+                calcular_pares=st.toggle("Calcular combinaciones con estos filtros",value=len(df_cat_precio)<1500,help="El cálculo de todas las parejas puede tardar en catálogos grandes. Filtra por etiqueta para reducirlo.")
+                registros_pares = []
+                pares41={}
+                for info_ag in (df_cat_precio.to_dict("records") if calcular_pares else []):
+                    tags_limpios = info_ag["tags"]
+                    if len(tags_limpios) < 2:
+                        continue
+                    for t1, t2 in combinations(tags_limpios, 2):
+                        if tag_ancla != "Todas las combinaciones" and tag_ancla not in (t1, t2):
+                            continue
+                        pares41[f"{t1} + {t2}"]=(t1,t2)
+                        registros_pares.append({
+                            "Combinación": f"{t1} + {t2}",
+                            "Juego": info_ag["nombre"],
+                            "precio_eur": info_ag["precio_eur"],
+                            "total_resenas": info_ag["total_resenas"],
+                            "porcentaje_positivas": info_ag["porcentaje_positivas"],
+                        })
+
+                if not calcular_pares:
+                    st.caption("Activa el cálculo para ver el ranking y guardar un cruce.")
+                elif not registros_pares:
+                    st.info("No hay pares para estos filtros. Puedes completar las etiquetas al inicio del módulo.")
                 else:
-                    resumen_pares = pd.DataFrame(filas_pares)
-                    resumen_pares["Índice Oportunidad"] = (
-                        resumen_pares["Valoracion_Media"] * np.minimum(1, np.log1p(resumen_pares["Mediana reseñas"]) / np.log1p(1000)) / (1.0 + (resumen_pares["Juegos"] * np.minimum(1, np.log1p(resumen_pares["Mediana reseñas"]) / np.log1p(1000)) / 15.0))
-                    ).round(1)
+                    df_pares = pd.DataFrame(registros_pares)
+                    filas_pares = []
+                    for comb, grp in df_pares.groupby("Combinación"):
+                        if len(grp) < min_juegos_par:
+                            continue
+                        val_pond = round(satisfaccion_ponderada(grp), 1)
+                        filas_pares.append({
+                            "Combinación": comb,
+                            "Juegos": int(len(grp)),
+                            "Valoracion_Media": val_pond,
+                            "Mediana reseñas": float(grp.total_resenas.median()),
+                            "Precio_Mediano": round(float(grp["precio_eur"].median()), 2),
+                            "Ejemplos": ", ".join(list(dict.fromkeys(grp["Juego"]))[:3]),
+                        })
 
-                    top_oceanos = resumen_pares.sort_values(
-                        by=["Índice Oportunidad", "Valoracion_Media"], ascending=False
-                    ).head(25)
+                    if not filas_pares:
+                        st.info("Reduce el mínimo de juegos por combinación para visualizar más cruces de etiquetas.")
+                    else:
+                        resumen_pares = pd.DataFrame(filas_pares)
+                        resumen_pares["Índice Oportunidad"] = (
+                            resumen_pares["Valoracion_Media"] * np.minimum(1, np.log1p(resumen_pares["Mediana reseñas"]) / np.log1p(1000)) / (1.0 + (resumen_pares["Juegos"] * np.minimum(1, np.log1p(resumen_pares["Mediana reseñas"]) / np.log1p(1000)) / 15.0))
+                        ).round(1)
 
-                    nombre_par=st.selectbox("Cruce para el proyecto",top_oceanos["Combinación"].tolist())
-                    if st.button("Guardar cruce en el proyecto",key="oceano41"):
-                        par41=pares41[nombre_par]
-                        guardar_par41(par41,df_cat_precio[df_cat_precio.tags.map(lambda ts:set(par41)<=set(ts))])
-                    st.dataframe(
-                        top_oceanos.rename(columns={
-                            "Juegos": "Juegos publicados",
-                            "Valoracion_Media": "Satisfacción ponderada (%)",
-                            "Precio_Mediano": "Precio mediano (€)",
-                            "Ejemplos": "Ejemplos en catálogo",
-                        }),
-                        width="stretch",
-                        hide_index=True,
-                    )
-                    st.download_button(
-                        label="Exportar ranking de combinaciones híbridas (CSV)",
-                        data=top_oceanos.to_csv(index=False).encode("utf-8-sig"),
-                        file_name="oceanos_azules_combinaciones_steam.csv",
-                        mime="text/csv",
-                    )
+                        top_oceanos = resumen_pares.sort_values(
+                            by=["Índice Oportunidad", "Valoracion_Media"], ascending=False
+                        ).head(25)
+
+                        nombre_par=st.selectbox("Cruce para el proyecto",top_oceanos["Combinación"].tolist())
+                        if st.button("Guardar cruce en el proyecto",key="oceano41"):
+                            par41=pares41[nombre_par]
+                            guardar_par41(par41,df_cat_precio[df_cat_precio.tags.map(lambda ts:set(par41)<=set(ts))])
+                        st.dataframe(
+                            top_oceanos.rename(columns={
+                                "Juegos": "Juegos publicados",
+                                "Valoracion_Media": "Satisfacción ponderada (%)",
+                                "Precio_Mediano": "Precio mediano (€)",
+                                "Ejemplos": "Ejemplos en catálogo",
+                            }),
+                            width="stretch",
+                            hide_index=True,
+                        )
+                        st.download_button(
+                            label="Exportar ranking de combinaciones híbridas (CSV)",
+                            data=csv66(top_oceanos,","),
+                            file_name="oceanos_azules_combinaciones_steam.csv",
+                            mime="text/csv",
+                        )
 
     with tabs2[0]:
-        if not df_filtrado.empty:
+        if tabs2[0].open and not df_filtrado.empty:
             with st.expander("Top 25 referentes con más tracción en los subgéneros seleccionados", expanded=avanzado5):
                 top_tabla = (
                     df_filtrado.drop_duplicates(subset=["app_id"])
@@ -9259,7 +9367,7 @@ elif seccion == "3P // CALENDARIO":
             marcas = eje[::max(1, math.ceil(len(eje) / 12))]
             fig_cal.update_xaxes(range=[inicio, max(fin + dia, eje[-1] + 7 * dia)], tickvals=marcas + 3.5 * dia, ticktext=marcas.strftime("%d/%m/%y"))
             st.plotly_chart(estilar_grafico(fig_cal), width="stretch")
-            st.download_button("Exportar calendario de lanzamientos (CSV)", vista[campos].to_csv(index=False).encode("utf-8-sig"), "calendario_lanzamientos_steam.csv")
+            st.download_button("Exportar calendario de lanzamientos (CSV)", csv66(vista[campos],","), "calendario_lanzamientos_steam.csv")
             with st.expander("Listado detallado de próximos lanzamientos"):
                 st.dataframe(vista[campos], hide_index=True, width="stretch")
 
@@ -9360,9 +9468,7 @@ elif seccion == "4P // RADAR VIVO":
                 p_e1, p_e2 = st.columns(2)
                 p_e1.download_button(
                     label="Exportar foto actual Steam vs. Twitch (CSV)",
-                    data=df_pulso[["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch", "fecha_hora"]]
-                    .to_csv(index=False)
-                    .encode("utf-8-sig"),
+                    data=csv66(df_pulso[["nombre_juego", "jugadores_steam", "espectadores_twitch", "canales_emitiendo_twitch", "fecha_hora"]],","),
                     file_name="traccion_steam_twitch_vivo.csv",
                     mime="text/csv",
                     width="stretch",
@@ -9442,7 +9548,7 @@ elif seccion == "4P // RADAR VIVO":
                     st.info("Sin subidas comparables en esta ventana.")
                 else:
                     st.dataframe(cambios, hide_index=True, width="stretch")
-                    st.download_button("Descargar subidas", cambios.to_csv(index=False).encode("utf-8-sig"), "subidas.csv")
+                    st.download_button("Descargar subidas", csv66(cambios,","), "subidas.csv")
 
         if tabs4[3].open:
             with tabs4[3]:
@@ -9522,7 +9628,7 @@ elif seccion == "4P // RADAR VIVO":
 
                         st.download_button(
                             label="Descargar serie histórica Steam & Twitch (CSV)",
-                            data=df_hist_vista.to_csv(index=False).encode("utf-8-sig"),
+                            data=csv66(df_hist_vista,","),
                             file_name=f"historico_steam_twitch_{dias_hist}d.csv",
                             mime="text/csv",
                         )
