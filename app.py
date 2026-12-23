@@ -1,4 +1,4 @@
-# INDIEPULSE V6.0. streamlit run app.py | python app.py --sync
+# INDIEPULSE V6.1. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -3822,6 +3822,13 @@ def studio():
     p=proyecto
     ficha,tesoro,sim,wishes,pr,checklist,decisiones,files=tabs5(5)
     with decisiones:
+        with st.expander(tr("Revisiones de preparación","Launch readiness reviews")+(" · DEMO" if DEMO else "")):
+            revisiones=[r for r in historial61(p) if r["demo"]==DEMO]
+            if revisiones:
+                tabla61(revisiones,"studio_"+p["v4"]["uid"])
+            else:
+                st.caption(tr("Sin revisiones. Antes del estreno, guárdalas en Inicio → Cómo mejorar la preparación.",
+                              "No reviews. Before launch, save them in Home → How to improve readiness."))
         historial56(p)
     with checklist:
         ruta()
@@ -5841,27 +5848,183 @@ def preparacion60(p,filas,hoy):
     return (round(sum(medidos)/len(medidos)) if medidos and not faltan else None),valores,faltan
 
 
+def prioridad61(p,filas,hoy):
+    tareas=[r for r in hoja55(p,hoy) if r["fase"]==0 and not r["ok"]]
+    tareas.sort(key=lambda r:(not r["clave"],r["fecha"]))
+    def tarea(r):
+        return (tr(r["t"],r["en"])+f" · {r['fecha']:%d/%m}",tr(r["ayuda"],r["tip"]),
+                tr("Abrir checklist","Open checklist"),5,5)
+    if tareas and tareas[0]["clave"] and tareas[0]["margen"]<=0:
+        return tarea(tareas[0])
+    for estado in ("riesgo","revisar","pendiente"):
+        for tipo,tema,dato,paso,i,j in filas:
+            if tipo==estado:
+                return tema,dato,paso,i,j
+    if tareas:
+        return tarea(tareas[0])
+    return None
+
+
+def contexto61(p,cat,hoy):
+    etiquetas=set(p["etiquetas"])-BASIC41
+    lineas=[]
+    if not etiquetas:
+        lineas.append(tr("Añade etiquetas específicas para comparar precio y demanda.",
+                         "Add specific tags to compare pricing and demand."))
+    elif not {"app_id","nombre","precio_eur","tags","total_resenas"}<=set(cat.columns):
+        lineas.append(tr("Catálogo incompleto.","Incomplete catalog."))
+    else:
+        afines=cat.tags.map(lambda t:afinidad41(etiquetas,t)[0]=="Directa").astype(bool)
+        grupo=solo_juegos(cat.loc[afines],"nombre").drop_duplicates("app_id")
+        grupo=grupo[grupo.nombre.fillna("").str.strip().str.casefold()!=p["nombre"].strip().casefold()]
+        if "es_indie" in grupo:
+            grupo=grupo[grupo.es_indie.eq(True).fillna(False)]
+        precios=grupo.precio_eur
+        grupo=grupo[np.isfinite(precios)&(precios.gt(0) if p["precio"]>0 else precios.eq(0))]
+        if len(grupo)<5:
+            lineas.append(tr(f"Solo {len(grupo)} referentes afines. Se necesitan cinco para mostrar la comparación.",
+                             f"Only {len(grupo)} matching games. Five are required to compare."))
+        else:
+            mediana=grupo.total_resenas.median()
+            lineas.append(tr(f"Demanda · {len(grupo)} juegos afines con una mediana de {mediana:,.1f} reseñas acumuladas.",
+                             f"Demand · {len(grupo)} matches with a median of {mediana:,.1f} lifetime reviews."))
+            if p["precio"]>0:
+                bajo,alto=grupo.precio_eur.quantile([.25,.75])
+                pos=tr("por debajo","below") if p["precio"]<bajo else tr("por encima","above") if p["precio"]>alto else tr("dentro","inside")
+                lineas.append(tr(f"Precio · El 50 % central se sitúa entre {bajo:.2f} y {alto:.2f} €. Tu PVP de {p['precio']:.2f} € está {pos} del rango.",
+                                 f"Price · Middle 50% €{bajo:.2f}–€{alto:.2f}. Your €{p['precio']:.2f} price is {pos} this range."))
+            else:
+                lineas.append(tr("Precio · Comparación con juegos gratuitos.","Price · Free games only."))
+    camp=[r for r in p["v4"]["campaigns"] if 0<=(hoy-date.fromisoformat(r["date"])).days<30]
+    if camp:
+        wl=sum(r["wl"] for r in camp)
+        lineas.append(tr(f"Visibilidad · {len(camp)} campañas en 30 días y {wl:,} altas de wishlist declaradas. Puede haber solapamientos.",
+                         f"Visibility · {len(camp)} campaigns in 30 days and {wl:,} reported wishlist additions. Overlap is possible."))
+    else:
+        lineas.append(tr("Visibilidad · Sin campañas registradas en los últimos 30 días.",
+                         "Visibility · No campaigns recorded in the last 30 days."))
+    return lineas
+
+
+def registro61(p,hoy,nota,valores,demo):
+    previos=[r for r in hoja55(p,hoy) if r["fase"]==0]
+    return dict(dia=str(hoy),estreno=p["fecha"],nota=nota,areas=len(valores),
+                medidas=sum(n is not None for _,n,*_ in valores),wl=p["wishlists"],meta=p["objetivo"],
+                hechos=sum(r["ok"] for r in previos),criticos=sum(r["clave"] and not r["ok"] and r["margen"]<=0 for r in previos),
+                demo=bool(demo))
+
+
+def historial61(p):
+    datos=p["v4"].get("revision61",[])
+    if not isinstance(datos,list):
+        return []
+    validos=[]
+    for r in datos[-90:]:
+        try:
+            if not isinstance(r,dict) or type(r["demo"])!=bool:
+                continue
+            if any(type(r[k])!=int or not 0<=r[k]<=10**10 for k in ("areas","medidas","wl","meta","hechos","criticos")):
+                continue
+            if r["nota"] is not None and (type(r["nota"])!=int or not 0<=r["nota"]<=100):
+                continue
+            if any(date.fromisoformat(r[k]).isoformat()!=r[k] for k in ("dia","estreno")):
+                continue
+            validos.append({k:r[k] for k in ("dia","estreno","nota","areas","medidas","wl","meta","hechos","criticos","demo")})
+        except (ValueError,TypeError,KeyError):
+            continue
+    return sorted(validos,key=lambda x:x["dia"])
+
+
+def guardar61(p,r):
+    if st.session_state.get("roles4",{}).get(p["v4"]["uid"])=="read":
+        return False
+    datos=historial61(p)
+    if next((x for x in reversed(datos) if x["demo"]==r["demo"]),None)==r:
+        return False
+    p["v4"]["revision61"]=(datos+[r])[-90:]
+    return True
+
+
 def panel60(p,filas,hoy):
     nota,valores,faltan=preparacion60(p,filas,hoy)
     if not valores:
         return
     titulo=tr("Preparación para el lanzamiento","Launch readiness")
     total=len(valores)
-    resumen=f"{nota}/100" if nota is not None else tr(f"{total-len(faltan)}/{total} áreas medidas",f"{total-len(faltan)}/{total} areas measured")
+    actual=registro61(p,hoy,nota,valores,DEMO)
+    uid=p["v4"]["uid"]
+    lectura=st.session_state.get("roles4",{}).get(uid)=="read"
     if nota is not None:
-        st.progress(nota,text=titulo+" · "+resumen)
+        st.progress(nota,text=titulo+f" · {nota}/100")
     else:
-        st.caption(titulo+" · "+resumen+" · "+tr("Por medir · ","Missing · ")+", ".join(faltan))
+        st.caption(titulo+" · "+tr(f"{total-len(faltan)}/{total} áreas medidas · Faltan ",
+                                    f"{total-len(faltan)}/{total} areas measured · Missing ")+", ".join(faltan))
+    if actual["criticos"]:
+        st.warning(tr(f"Hitos críticos sin completar con fecha límite hoy o anterior · {actual['criticos']}",
+                      f"{actual['criticos']} unfinished critical milestones due today or earlier."))
+    datos=[r for r in historial61(p) if r["demo"]==DEMO and r["dia"]<=str(hoy)]
+    if datos:
+        previo=datos[-1]
+        anterior=datos[-2] if previo==actual and len(datos)>1 else previo
+        if anterior!=actual:
+            resumen=[tr("Desde","Since")+" "+anterior["dia"],f"Wishlists {actual['wl']-anterior['wl']:+,}",
+                     tr("Hitos","Milestones")+f" {actual['hechos']-anterior['hechos']:+}"]
+            if any(actual[k]!=anterior[k] for k in ("meta","estreno","areas")):
+                resumen.append(tr("Cambió el escenario. Notas sin comparar.","Scenario changed. Scores not compared."))
+            elif nota is not None and anterior["nota"] is not None:
+                resumen.append(f"{nota-anterior['nota']:+} "+tr("puntos","points"))
+            st.caption(" · ".join(resumen))
     with st.expander(tr("Cómo mejorar la preparación","How to improve readiness")):
-        st.caption(tr("Cada área pesa lo mismo. Riesgo vale 0, revisar 50 y en línea 100. El checklist usa el porcentaje de hitos previos completados. La nota solo aparece al medir todas las áreas. No predice ventas.",
-                      "Equal weights. Risk scores 0, review 50 and on track 100. Checklist points reflect completed pre-launch milestones. All areas are required. This is not a sales forecast."))
+        accion=prioridad61(p,filas,hoy)
+        if accion:
+            tema,dato,paso,i,j=accion
+            a,b=st.columns([2,1],vertical_alignment="center")
+            a.markdown("**"+tr("Primero · ","First · ")+tema+"**")
+            a.text(dato)
+            enlace5(b,i,j,"primero61",paso,True)
+        else:
+            st.caption(tr("Sin acciones pendientes en las áreas revisadas.","No open actions in the reviewed areas."))
+        st.caption(tr("Cada área pesa lo mismo. Riesgo vale 0, revisar 50 y en línea 100. El checklist mide hitos previos completados, incluidos los que todavía no vencen. La nota requiere datos en todas las áreas y no predice ventas.",
+                      "Equal weights. Risk scores 0, review 50 and on track 100. Checklist points reflect completed pre-launch tasks, including future ones. All areas are required. No sales forecast."))
         for k,(tema,n,paso,i,j) in enumerate(valores):
             a,b=st.columns([2,1],vertical_alignment="center")
             if n is None:
                 a.caption(tema+" · "+tr("Por medir","Missing data"))
             else:
                 a.progress(n,text=tema+f" · {n}/100")
+            if k<len(filas):
+                a.caption(filas[k][2])
+            else:
+                a.caption(tr("Hitos completados","Completed milestones")+f" · {actual['hechos']}/{preparacion55(p)[1]}")
             enlace5(b,i,j,f"score60_{k}",paso)
+        st.markdown("**"+tr("Contexto comercial · fuera de la nota","Market context · excluded from score")+"**")
+        if st.button(tr("Comparar con el catálogo","Compare against catalog"),key="ctx61_"+uid):
+            for linea in contexto61(p,df_cat,hoy):
+                st.text(linea)
+            st.caption(tr("Juegos indie con afinidad directa por etiquetas y el mismo modelo de pago. Los precios observados pueden incluir descuentos. Las reseñas aproximan interés acumulado.",
+                          "Indie games with direct tag matches and the same pricing model. Observed prices may include discounts. Reviews approximate lifetime interest."))
+        a,b=st.columns(2)
+        enlace5(a,2,0,"nicho61",tr("Explorar nichos","Explore niches"))
+        enlace5(b,7,0,"camp61",tr("Ver campañas","View campaigns"))
+        st.markdown("**"+tr("Revisiones del proyecto","Project reviews")+(" · DEMO" if DEMO else "")+"**")
+        st.caption(tr("Se conservan las últimas 90 revisiones manuales del proyecto. Los datos demo se muestran por separado.",
+                      "Keeps the latest 90 manual reviews per project. Demo data is displayed separately."))
+        if not lectura and st.button(tr("Guardar revisión","Save review"),key="rev61_"+uid,disabled=bool(datos and datos[-1]==actual)):
+            if guardar61(p,actual):
+                datos.append(actual)
+                datos=datos[-90:]
+                st.caption(tr("Revisión añadida al proyecto.","Review added to project."))
+        tabla61(datos,uid)
+
+
+def tabla61(datos,uid):
+    if datos:
+        tabla=pd.DataFrame(datos).drop(columns="demo").iloc[::-1]
+        tabla.columns=tr(["Fecha","Estreno","Nota","Áreas","Medidas","Wishlists","Meta","Hitos","Críticos pendientes"],
+                         ["Date","Launch","Score","Areas","Measured","Wishlists","Target","Milestones","Critical due"])
+        st.dataframe(tabla.head(10),hide_index=True,width="stretch")
+        st.download_button(tr("Descargar revisiones CSV","Download reviews CSV"),tabla.to_csv(index=False,sep=";").encode("utf-8-sig"),
+                           "revisiones.csv","text/csv",key="csv61_"+uid)
 
 
 def tablero4(p):
@@ -6113,7 +6276,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
+    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial",(7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
     opciones=list(dict.fromkeys(buscar60(q,sinonimos)))
     if not q:
         st.caption(tr("Fija tus herramientas en Inicio → Personalizar inicio. Busca también por AppID.",
@@ -6581,7 +6744,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 6.0</div>
+            <div class="crt-insert-coin">VERSION 6.1</div>
         </div>
 
     </div>
