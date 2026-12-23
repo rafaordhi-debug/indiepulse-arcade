@@ -1,4 +1,4 @@
-# INDIEPULSE V6.5. streamlit run app.py | python app.py --sync
+# INDIEPULSE V6.6. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -471,6 +471,47 @@ def upgrade4(p):
     return data
 
 
+def validar66(v):
+    if type(v.get("stock66",0))!=int or not 0<=v.get("stock66",0)<=10**8:
+        raise ValueError("stock66")
+    for r in v["contacts"]:
+        if r.get("follow66"):
+            date.fromisoformat(r["follow66"])
+        if type(r.get("camp66",-1))!=int or not -1<=r.get("camp66",-1)<len(v["campaigns"]):
+            raise ValueError("camp66")
+        for k in ("activity66","keys66"):
+            eventos=r.get(k,[])
+            if not isinstance(eventos,list):
+                raise ValueError(k)
+            for x in eventos:
+                if not isinstance(x,dict) or not isinstance(x.get("date"),str):
+                    raise ValueError(k)
+                date.fromisoformat(x["date"])
+                if k=="keys66":
+                    if type(x.get("count"))!=int or not 1<=x["count"]<=100000:
+                        raise ValueError(k)
+                elif x.get("state") not in ESTADOS or not isinstance(x.get("note"),str) or len(x["note"])>500:
+                    raise ValueError(k)
+
+
+    if usadas66(v)>v.get("stock66",0):
+        raise ValueError("stock66")
+
+
+def tareas66(v,hoy):
+    return sorted((r["follow66"],i) for i,r in enumerate(v["contacts"])
+                  if r.get("follow66") and r["state"] not in ("Rechazado","Juego emitido")
+                  and date.fromisoformat(r["follow66"])<=hoy)
+
+
+def cantidad66(r):
+    return sum(x["count"] for x in r.get("keys66",[]))
+
+
+def usadas66(v):
+    return sum(cantidad66(r) for r in v["contacts"])
+
+
 def validate4(p):
     v=upgrade4(p)
     uuid.UUID(str(v["uid"]))
@@ -499,6 +540,7 @@ def validate4(p):
         ids56.add(r["id"])
         if not all(type(r.get(k))==int and 0<=r[k]<=10**10 for k in ("wl","sales")) or type(r.get("income")) not in (int,float) or not 0<=r["income"]<=10**10:
             raise ValueError("metrics")
+    validar66(v)
     if v["months"]>120:
         raise ValueError("months")
     for r in v["rules"]:
@@ -4522,8 +4564,8 @@ def studio():
                 df=pd.DataFrame(p["canales"].items(),columns=["Canal","Estado"])
                 edit=st.data_editor(df,disabled=["Canal"],hide_index=True,key=f"contactos_{indice}",
                     column_config={"Estado":st.column_config.SelectboxColumn(options=ESTADOS,required=True)})
-                if st.button(tr("Guardar estados","Save statuses")):
-                    p["canales"]=dict(edit.values.tolist())
+                if st.button(tr("Guardar estados","Save statuses"),disabled=lectura66(p)) and not lectura66(p):
+                    sincronizar66(p,dict(edit.values.tolist()),date.today())
                     recargar4()
                 st.download_button("CSV · contactos",df.to_csv(index=False),"contactos.csv")
             for i,n in list(p["rivales"].items()):
@@ -5866,9 +5908,320 @@ def youtube4(p):
                 st.success("Guardado en Marketing.")
 
 
-def contacto4(v,n,t,link):
-    if n.strip() and not any(x["name"]==n and x["type"]==t for x in v["contacts"]):
-        v["contacts"].append(dict(name=n.strip()[:120],type=t,address=str(link)[:350],state="Pendiente",sent="",notes=""))
+def identidad66(nombre,tipo):
+    nombre=str(nombre).strip()
+    if tipo=="Twitch":
+        nombre=re.sub(r"^(?:https?://)?(?:www\.)?twitch\.tv/","",nombre,flags=re.I).split("?")[0].strip("/").lstrip("@")
+    return " ".join(nombre.casefold().split())
+
+
+def contacto4(v,n,t,link,estado="Pendiente"):
+    nombre=str(n).strip()[:120]
+    ident=identidad66(nombre,t)
+    if not ident or any(x["type"]==t and identidad66(x["name"],t)==ident for x in v["contacts"]):
+        return False
+    v["contacts"].append(dict(name=nombre,type=t,address=str(link)[:350],state=estado if estado in ESTADOS else ESTADOS[0],sent="",notes=""))
+    return True
+
+
+def lectura66(p):
+    return st.session_state.get("roles4",{}).get(p["v4"]["uid"])=="read"
+
+
+def estado66(r,estado,nota,hoy,seguir=""):
+    r.update(state=estado,notes=nota,follow66="" if estado in ("Rechazado","Juego emitido") else seguir)
+    if estado=="Clave enviada" and not r["sent"]:
+        r["sent"]=str(hoy)
+    r.setdefault("activity66",[]).append(dict(date=str(hoy),state=estado,note=nota))
+    r["activity66"]=r["activity66"][-50:]
+
+
+def actualizar66(p,i,estado,nota,hoy,seguir,camp,direccion,unidades=0):
+    v=p["v4"]
+    if lectura66(p) or estado not in ESTADOS or not 0<=i<len(v["contacts"]) or not -1<=camp<len(v["campaigns"]):
+        return False
+    if type(unidades)!=int or not 0<=unidades<=100000 or (unidades and (estado!="Clave enviada" or unidades+usadas66(v)>v.get("stock66",0))):
+        return False
+    if seguir:
+        date.fromisoformat(seguir)
+    r=v["contacts"][i]
+    if unidades:
+        r.setdefault("keys66",[]).append(dict(date=str(hoy),count=unidades))
+    r.update(address=direccion.strip()[:350],camp66=camp)
+    estado66(r,estado,nota.strip()[:500],hoy,seguir)
+    login=identidad66(r["name"],r["type"])
+    if r["type"]=="Twitch" and login in p["canales"]:
+        p["canales"][login]=estado
+    return True
+
+
+def sincronizar66(p,estados,hoy):
+    if lectura66(p):
+        return
+    for login,estado in estados.items():
+        if login not in p["canales"] or estado not in ESTADOS or p["canales"][login]==estado:
+            continue
+        p["canales"][login]=estado
+        for r in p["v4"]["contacts"]:
+            if r["type"]=="Twitch" and identidad66(r["name"],"Twitch")==login:
+                estado66(r,estado,r["notes"],hoy,r.get("follow66",""))
+
+
+def csv66(df):
+    tabla=df.copy()
+    for col in tabla.columns:
+        if not pd.api.types.is_numeric_dtype(tabla[col]):
+            tabla[col]=tabla[col].map(lambda x:"'"+x if isinstance(x,str) and x.lstrip().startswith(("=","+","-","@")) else x)
+    return tabla.to_csv(index=False,sep=";").encode("utf-8-sig")
+
+
+def balance66(campanas,hoy,dias):
+    grupos={}
+    for c in campanas:
+        edad=(hoy-date.fromisoformat(c["date"])).days
+        if edad<0 or (dias and edad>=dias):
+            continue
+        canal=str(c.get("channel","—"))
+        r=grupos.setdefault(canal,dict(n=0,cost=0,wl=0,income=0))
+        r["n"]+=1
+        for k in ("cost","wl","income"):
+            r[k]+=c[k]
+    def calcular(r):
+        r["net"]=r["income"]-r["cost"]
+        r["cpw"]=r["cost"]/r["wl"] if r["wl"] else None
+        r["roi"]=100*r["net"]/r["cost"] if r["cost"] else None
+        return r
+    total=calcular({k:sum(r[k] for r in grupos.values()) for k in ("n","cost","wl","income")})
+    return total,{k:calcular(r) for k,r in grupos.items()}
+
+
+def campanas66(p):
+    v=p["v4"]
+    uid=v["uid"]
+    solo=lectura66(p)
+    hoy=date.today()
+    camp=v["campaigns"]
+    if camp:
+        dias=st.radio(tr("Campañas iniciadas en","Campaigns started in"),[30,90,0],index=2,
+             horizontal=True,format_func=lambda n:str(n)+tr(" días"," days") if n else tr("Todo el histórico","All history"),key="periodo66_"+uid)
+        total,grupos=balance66(camp,hoy,dias)
+        if grupos:
+            cols=st.columns(4)
+            cols[0].metric(tr("Inversión","Spend"),f"{total['cost']:,} €")
+            cols[1].metric("Wishlists",f"{total['wl']:,}")
+            cols[2].metric(tr("Coste / wishlist","Cost / wishlist"),"—" if total["cpw"] is None else f"{total['cpw']:.2f} €")
+            cols[3].metric("ROI","—" if total["roi"] is None else f"{total['roi']:+.1f} %")
+            comparativa=pd.DataFrame([[canal,*datos.values()] for canal,datos in grupos.items()],
+                columns=tr(["Canal","Campañas","Gasto €","Wishlists","Ingresos €","Resultado €","€/wishlist","ROI %"],
+                           ["Channel","Campaigns","Spend €","Wishlists","Revenue €","Result €","€/wishlist","ROI %"])).round(2)
+            st.dataframe(comparativa,hide_index=True,width="stretch")
+            st.caption(tr("Totales atribuidos manualmente por fecha de inicio. Evita contar la misma venta o wishlist en dos campañas. El ROI divide el resultado entre la inversión. Sin denominador se muestra un guion.",
+                          "Manually attributed totals by start date. Avoid counting a sale or wishlist twice. ROI divides net return by spend. Missing denominators display a dash."))
+            st.download_button(tr("CSV por canal","Channel CSV"),csv66(comparativa),"canales_marketing.csv","text/csv",key="canales66_"+uid)
+        else:
+            st.caption(tr("Sin campañas iniciadas en el periodo.","No campaigns started in this period."))
+    with st.expander(tr("Registrar campaña","Log campaign"),expanded=not camp):
+        with st.form("camp_"+uid,clear_on_submit=True):
+            a,b,c=st.columns(3)
+            nombre=a.text_input(tr("Campaña","Campaign"),max_chars=120)
+            fecha=b.date_input(tr("Inicio de la campaña","Campaign start"))
+            canal=c.selectbox(tr("Canal","Channel"),["Steam","Twitch","YouTube","Redes","Prensa","Otro"])
+            gasto=a.number_input(tr("Inversión €","Investment €"),0)
+            altas=b.number_input(tr("Wishlists atribuidas","Attributed wishlists"),0)
+            retorno=c.number_input(tr("Ingresos netos atribuidos €","Attributed net revenue €"),0)
+            if st.form_submit_button(tr("Registrar campaña","Log campaign"),disabled=solo) and not solo:
+                if nombre.strip():
+                    camp.append(dict(name=nombre.strip(),date=str(fecha),channel=canal,cost=gasto,wl=altas,income=retorno))
+                    campana56(p,camp[-1])
+                    recargar4()
+                else:
+                    st.warning(tr("Escribe un nombre.","Enter a name."))
+    if not camp:
+        return
+    with st.expander(tr("Histórico completo y resultados","Full history and results")):
+        df=pd.DataFrame(camp)
+        df["Coste / wishlist €"]=df.cost/df.wl.replace(0,np.nan)
+        df["ROI %"]=100*(df.income/df.cost.replace(0,np.nan)-1)
+        df["Contactos"]=[sum(c.get("camp66")==i for c in v["contacts"]) for i in range(len(camp))]
+        df=df.rename(columns=dict(name="Campaña",date="Fecha",channel="Canal",cost="Gasto €",wl="Wishlists",income="Ingresos €"))
+        st.dataframe(df.round(2),hide_index=True)
+        st.download_button(tr("CSV de campañas","Campaign CSV"),csv66(df),"marketing.csv","text/csv")
+        i=st.selectbox(tr("Actualizar resultados","Update results"),list(range(len(camp))),
+                       format_func=lambda j:f"{j+1} · {camp[j]['name']} · {camp[j]['date']}",key="editcamp66_"+uid)
+        r=camp[i]
+        with st.form(f"res66_{uid}_{i}_{len(camp)}"):
+            a,b,c=st.columns(3)
+            nuevo=dict(cost=a.number_input(tr("Gasto acumulado €","Total spend €"),0,value=r["cost"]),
+                       wl=b.number_input(tr("Wishlists acumuladas","Total wishlists"),0,value=r["wl"]),
+                       income=c.number_input(tr("Ingresos acumulados €","Total revenue €"),0,value=r["income"]))
+            if st.form_submit_button(tr("Sustituir totales","Replace totals"),disabled=solo) and not solo:
+                if any(r[k]!=x for k,x in nuevo.items()):
+                    resumen=lambda x:f"{x['cost']} € · {x['wl']} WL · {x['income']} €"
+                    registro56(p,"campaña","Marketing",resumen(r),resumen(nuevo),r["name"][:120])
+                    r.update(nuevo)
+                    recargar4()
+        if st.button(tr("Deshacer última campaña","Undo last campaign"),disabled=solo,key="undo66_"+uid) and not solo:
+            for c in v["contacts"]:
+                if c.get("camp66")==len(camp)-1:
+                    c["camp66"]=-1
+            campana56(p,camp.pop(),True)
+            recargar4()
+
+
+def correo66(p,r,motivo,gancho):
+    v=p["v4"]
+    saludo=tr("Hola, ","Hi ")+(r["name"] if r else tr("equipo","team"))+","
+    titulo=p["nombre"]
+    cierre=tr("Gracias,","Thanks,")
+    intro=tr([f"Te presento {titulo}.",f"Quería retomar mi mensaje sobre {titulo}.",f"Gracias por probar {titulo}."],
+             [f"I'd like to introduce {titulo}.",f"Following up on my message about {titulo}.",f"Thanks for trying {titulo}."])[motivo]
+    pregunta=tr(["¿Te interesa recibir material para una posible cobertura?","¿Te vendría bien que te enviara más información?","¿Qué cambiarías de la experiencia?"],
+                ["Would you like materials for potential coverage?","Would more information help?","What would you change about the experience?"])[motivo]
+    fecha=tr("Fecha prevista · ","Planned release · ")+p["fecha"] if p["confirmado"] and p["fecha"]>=str(date.today()) else ""
+    return "\n\n".join(s for s in [saludo,intro,gancho.strip(),v["usp"] or p["concepto"][:450] if motivo==0 else "",fecha,
+                               pregunta,"\n".join(filter(None,[v["site"],v["trailer"]])),cierre+"\n"+v["team"]+"\n"+v["email"]] if s)
+
+
+def borrador66(p,r,i):
+    v=p["v4"]
+    k=f"draft66_{v['uid']}_{i}_"
+    if r and (r["state"]=="Rechazado" or (r["type"]=="Twitch" and p["canales"].get(identidad66(r["name"],"Twitch"))=="Rechazado")):
+        st.caption(tr("Contacto marcado como rechazado. No se sugiere seguimiento.","Declined contact. No follow-up suggested."))
+        return
+    st.markdown(tr("#### Borrador de correo","#### Email draft"))
+    modos=tr(["Presentación","Seguimiento","Pedir opinión"],["Introduction","Follow-up","Feedback"])
+    motivo=st.selectbox(tr("Objetivo del mensaje","Message goal"),[0,1,2],format_func=modos.__getitem__,key=k+"objetivo")
+    gancho=st.text_input(tr("Motivo concreto para escribirle","Specific reason for outreach"),max_chars=300,key=k+"gancho")
+    st.caption(tr("La IA recibe la ficha resumida, el medio, el objetivo y el motivo que escribas. Omite claves y datos privados. El nombre se añade localmente. No se envían correos.",
+                  "AI receives the game summary, outlet type, goal and your reason. Omit keys and private data. Names are added locally. No email is sent."))
+    plantilla=correo66(p,r,motivo,gancho)
+    clave=k+str(motivo)
+    a,b=st.columns(2)
+    if a.button(tr("Actualizar con plantilla","Refresh from template"),key=k+"local"):
+        st.session_state[clave]=plantilla
+    if b.button(tr("Redactar con IA","Draft with AI"),key=k+"ai",disabled=not GEMINI_API_KEY):
+        texto=consultar_ia(tr("Redacta en español","Write in English")+
+            " un cuerpo de correo breve sin saludo ni firma. Usa únicamente estos datos como información. No inventes afinidad, fechas ni promesas de claves. "+
+            serializar(dict(juego=p["nombre"],ficha=p["concepto"][:600],medio=r["type"] if r else "",objetivo=modos[motivo],motivo=gancho)))
+        if texto:
+            st.session_state[clave]=plantilla.split("\n",1)[0]+"\n\n"+texto+"\n\n"+v["team"]+"\n"+v["email"]
+        else:
+            st.caption(tr("Se mantiene el borrador local.","Local draft retained."))
+    previa=clave+"_local"
+    if clave not in st.session_state or st.session_state.get(clave)==st.session_state.get(previa):
+        st.session_state[clave]=plantilla
+    st.session_state[previa]=plantilla
+    borrador=st.text_area(tr("Revisar antes del envío","Review before sending"),height=200,key=clave)
+    st.download_button(tr("Guardar borrador","Save draft"),borrador,"contacto.txt",key=k+"txt")
+
+
+def directorio66(p):
+    v=p["v4"]
+    uid=v["uid"]
+    solo=lectura66(p)
+    hoy=date.today()
+    contactos=v["contacts"]
+    vencidos=tareas66(v,hoy)
+    usadas=usadas66(v)
+    stock=v.get("stock66",0)
+    a,b,c=st.columns(3)
+    a.metric(tr("Contactos","Contacts"),len(contactos))
+    b.metric(tr("Seguimientos pendientes","Follow-ups due"),len(vencidos))
+    c.metric(tr("Claves disponibles","Available keys"),stock-usadas)
+    with st.expander(tr("Inventario de claves de Steam","Steam key inventory")):
+        st.caption(tr("Registra solo cantidades. No pegues claves reales. El total incluye las ya entregadas. Los estados antiguos sin cantidad no se descuentan.",
+                      "Record counts only. Never paste actual keys. Total includes delivered keys. Legacy statuses without counts are excluded."))
+        st.text(tr(f"{usadas} entregadas de {stock} registradas.",f"{usadas} delivered out of {stock} recorded."))
+        with st.form("stock66_"+uid):
+            n=st.number_input(tr("Total de claves recibidas","Total keys received"),usadas,10**8,max(usadas,stock))
+            if st.form_submit_button(tr("Guardar inventario","Save inventory"),disabled=solo) and not solo:
+                v["stock66"]=n
+                recargar4()
+        entregas=[[x["date"],r["name"],r["type"],x["count"]] for r in contactos for x in r.get("keys66",[])]
+        if entregas:
+            tabla=pd.DataFrame(sorted(entregas,reverse=True),columns=tr(["Fecha","Nombre","Medio","Unidades"],["Date","Name","Outlet","Quantity"]))
+            st.dataframe(tabla,hide_index=True)
+            st.download_button(tr("CSV de entregas","Delivery CSV"),csv66(tabla),"entregas.csv","text/csv",key="env66_"+uid)
+    with st.expander(tr("Añadir o importar contactos","Add or import contacts"),expanded=not contactos):
+        a,b=st.columns(2)
+        if a.button(tr("Importar streamers del proyecto","Import project streamers"),disabled=solo) and not solo:
+            for login,estado in p["canales"].items():
+                contacto4(v,login,"Twitch","https://twitch.tv/"+login,estado)
+            recargar4()
+        if b.button(tr("Importar creadores de YouTube","Import YouTube creators"),disabled=solo) and not solo:
+            for x in v["videos"]:
+                contacto4(v,x["canal"],"YouTube",x["autor"])
+            recargar4()
+        with st.form("newpr_"+uid,clear_on_submit=True):
+            nom=st.text_input(tr("Nombre del contacto","Contact name"),max_chars=120)
+            media=st.selectbox(tr("Medio","Outlet"),["Prensa","Twitch","YouTube","Publisher","Otros"])
+            address=st.text_input(tr("Correo o enlace profesional","Business email or link"),max_chars=350)
+            if st.form_submit_button(tr("Registrar contacto","Add contact"),disabled=solo) and not solo:
+                estado=p["canales"].get(identidad66(nom,media),"Pendiente") if media=="Twitch" else "Pendiente"
+                if contacto4(v,nom,media,address,estado):
+                    recargar4()
+                else:
+                    st.warning(tr("Falta el nombre o ya existe en este medio.","Name missing or already registered for this outlet."))
+    if not contactos:
+        borrador66(p,None,-1)
+        return
+    a,b,c=st.columns(3)
+    q=normal_texto5(a.text_input(tr("Buscar en directorio","Search directory"),key="q66_"+uid).strip())
+    estados=b.multiselect(tr("Estados","Statuses"),ESTADOS,key="est66_"+uid)
+    pendientes=c.checkbox(tr("Solo vencidos o para hoy","Due or overdue only"),key="pend66_"+uid)
+    orden=[i for _,i in vencidos]
+    vencen=set(orden)
+    if not pendientes:
+        orden.extend(i for i in range(len(contactos)) if i not in vencen)
+    camp=v["campaigns"]
+    def etiqueta(j):
+        return f"{j+1} · "+camp[j]["name"] if j>=0 else tr("Sin campaña","No campaign")
+    filas={}
+    for i in orden:
+        r=contactos[i]
+        nombre=etiqueta(r.get("camp66",-1))
+        if (estados and r["state"] not in estados) or q not in normal_texto5(" ".join([r["name"],r["address"],r["type"],nombre])):
+            continue
+        filas[i]=[r["name"],r["type"],r["state"],r.get("follow66",""),nombre,cantidad66(r),r["sent"],r["address"],r["notes"]]
+    if not filas:
+        st.info(tr("Sin contactos con estos filtros.","No contacts match your filters."))
+        return
+    df=pd.DataFrame(list(filas.values()),columns=tr(["Contacto","Medio","Estado","Próxima fecha","Campaña","Claves","Primer envío","Dirección","Notas"],
+                                                 ["Contact","Outlet","Status","Next date","Campaign","Keys","First dispatch","Address","Notes"]))
+    st.dataframe(df,hide_index=True,width="stretch")
+    st.download_button(tr("CSV del directorio filtrado","Filtered directory CSV"),csv66(df),"directorio.csv","text/csv")
+    i=st.selectbox(tr("Editar contacto","Edit contact"),list(filas),format_func=lambda n:f"{filas[n][0]} · {filas[n][1]}",key="editar66_"+uid)
+    r=contactos[i]
+    key=f"pr66_{uid}_{i}"
+    with st.form(key+"_"+str(len(r.get("keys66",[])))):
+        a,b=st.columns(2)
+        estado=a.selectbox(tr("Seguimiento","Status"),ESTADOS,index=ESTADOS.index(r["state"]))
+        asociada=b.selectbox(tr("Campaña asociada","Linked campaign"),list(range(-1,len(camp))),index=r.get("camp66",-1)+1,format_func=etiqueta)
+        direccion=a.text_input(tr("Correo o enlace profesional","Business email or link"),r["address"],max_chars=350)
+        fecha=b.date_input(tr("Próximo seguimiento opcional","Optional follow-up date"),value=date.fromisoformat(r["follow66"]) if r.get("follow66") else None)
+        nota=a.text_input(tr("Notas sin claves","Notes without keys"),r["notes"],max_chars=500)
+        unidades=b.number_input(tr("Nuevas claves entregadas hoy","Additional keys delivered today"),0,100000,0)
+        st.caption(tr("Para registrar unidades, selecciona Clave enviada. Rechazado y Juego emitido cancelan el recordatorio. Solo se registran gestiones manuales.",
+                      "Select Clave enviada to log units. Declined and streamed statuses clear reminders. Entries are manual."))
+        if st.form_submit_button(tr("Actualizar contacto","Update contact"),disabled=solo) and not solo:
+            if actualizar66(p,i,estado,nota,hoy,str(fecha) if fecha else "",asociada,direccion,unidades):
+                recargar4()
+            else:
+                st.warning(tr("Comprueba el inventario disponible y el estado Clave enviada.","Check available inventory and Clave enviada status."))
+    with st.expander(tr("Últimas gestiones","Recent activity")):
+        if r.get("keys66"):
+            ultimo=r["keys66"][-1]
+            st.caption(tr(f"Última entrega · {ultimo['date']} · {ultimo['count']} unidades",f"Last delivery · {ultimo['date']} · {ultimo['count']} keys"))
+            st.caption(tr("Corregir el recuento solo modifica el inventario. No revoca claves ni cambia el estado del contacto.",
+                          "Correcting the count only updates inventory. It does not revoke keys or change contact status."))
+            if st.button(tr("Anular último recuento de este contacto","Undo last count for this contact"),key=key+"undo",disabled=solo) and not solo:
+                r["keys66"].pop()
+                recargar4()
+        for evento in reversed(r.get("activity66",[])):
+            st.text(f"{evento['date']} · {evento['state']} · {evento['note']}")
+        if not r.get("activity66"):
+            st.caption(tr("Sin cambios registrados.","No recorded changes."))
+    borrador66(p,r,i)
 
 
 def plan90(p):
@@ -5922,74 +6275,12 @@ def marketing4(p):
     st.text(p["nombre"])
     pest=tabs5(7)
     with pest[4]:perfil4(p,"mh")
-    with pest[0]:
-        with st.form("camp_"+v["uid"],clear_on_submit=True):
-            a,b,c=st.columns(3)
-            nombre=a.text_input(tr("Campaña","Campaign"),max_chars=120)
-            fecha=b.date_input(tr("Inicio de la campaña","Campaign start"))
-            canal=c.selectbox(tr("Canal","Channel"),["Steam","Twitch","YouTube","Redes","Prensa","Otro"])
-            gasto=a.number_input(tr("Inversión €","Investment €"),0)
-            altas=b.number_input(tr("Wishlists atribuidas","Attributed wishlists"),0)
-            retorno=c.number_input(tr("Ingresos netos atribuidos €","Attributed net revenue €"),0)
-            if st.form_submit_button(tr("Registrar campaña","Log campaign")) and nombre.strip():
-                v["campaigns"].append(dict(name=nombre,date=str(fecha),channel=canal,cost=gasto,wl=altas,income=retorno))
-                campana56(p,v["campaigns"][-1])
-        if v["campaigns"]:
-            df=pd.DataFrame(v["campaigns"])
-            df["Coste / wishlist €"]=df.cost/df.wl.replace(0,np.nan)
-            df["ROI %"]=100*(df.income/df.cost.replace(0,np.nan)-1)
-            st.dataframe(df.round(2),hide_index=True)
-            st.caption("Las conversiones atribuidas se introducen manualmente. Las coincidencias de fechas no prueban causalidad.")
-            st.download_button(tr("CSV de campañas","Campaign CSV"),df.to_csv(index=False),"marketing.csv")
-            if st.button(tr("Deshacer última campaña","Undo last campaign")):
-                campana56(p,v["campaigns"].pop(),True)
-                recargar4()
-        else:
-            st.info("Registra gasto y resultados para comparar campañas y coste por wishlist.")
-    with pest[1]:
-        a,b=st.columns(2)
-        if a.button(tr("Importar streamers del proyecto","Import project streamers")):
-            for login in p["canales"]:
-                contacto4(v,login,"Twitch","https://twitch.tv/"+login)
-        if b.button(tr("Importar creadores de YouTube","Import YouTube creators")):
-            for x in v["videos"]:
-                contacto4(v,x["canal"],"YouTube",x["autor"])
-        with st.form("newpr_"+v["uid"],clear_on_submit=True):
-            nom=a1=st.text_input(tr("Nombre del contacto","Contact name"),max_chars=120)
-            media=st.selectbox(tr("Medio","Outlet"),["Prensa","Twitch","YouTube","Publisher","Otros"])
-            address=st.text_input(tr("Correo o enlace profesional","Business email or link"),max_chars=350)
-            if st.form_submit_button(tr("Registrar contacto","Add contact")):
-                contacto4(v,nom,media,address)
-        elegido=""
-        canal="videojuegos"
-        if v["contacts"]:
-            df=pd.DataFrame(v["contacts"])
-            st.dataframe(df,hide_index=True)
-            i=st.selectbox(tr("Editar contacto","Edit contact"),list(range(len(df))),format_func=lambda n:f"{df.iloc[n]['name']} · {df.iloc[n]['type']}")
-            r=v["contacts"][i]
-            elegido,canal=r["name"],r["type"]
-            with st.form("pr_"+str(i)+v["uid"]):
-                estado=st.selectbox(tr("Seguimiento","Status"),ESTADOS,index=ESTADOS.index(r["state"]))
-                nota=st.text_input("Notas de seguimiento (no guardes claves reales)",r["notes"],max_chars=500)
-                if st.form_submit_button(tr("Actualizar contacto","Update contact")):
-                    r.update(state=estado,notes=nota)
-                    if estado=="Clave enviada" and not r["sent"]:
-                        r["sent"]=str(date.today())
-                    if r["type"]=="Twitch" and r["name"] in p["canales"]:
-                        p["canales"][r["name"]]=estado
-                    recargar4()
-            st.download_button(tr("CSV · directorio","Directory CSV"),df.to_csv(index=False),"directorio.csv")
-        st.markdown(tr("#### Borrador de correo","#### Email draft"))
-        plantilla=cartas4(p,elegido,canal)
-        generar_carta=st.button(tr("Redactar alternativa con IA","Write alternative with AI"),disabled=not GEMINI_API_KEY)
-        if generar_carta:
-            plantilla=hablar("Redacta un correo breve, sin inventar afinidad ni prometer claves.",dict(ficha=p["concepto"],titulo=p["nombre"],medio=canal,fecha=p["fecha"])) or plantilla
-            plantilla="Hola "+elegido+",\n"+plantilla
-        draft_key="draft4_"+v["uid"]+str(i if elegido else -1)
-        if draft_key not in st.session_state or generar_carta:
-            st.session_state[draft_key]=plantilla
-        borrador=st.text_area(tr("Revisar antes del envío","Review before sending"),height=200,key=draft_key)
-        st.download_button(tr("Guardar borrador","Save draft"),borrador,"contacto.txt")
+    if pest[0].open:
+        with pest[0]:
+            campanas66(p)
+    if pest[1].open:
+        with pest[1]:
+            directorio66(p)
     with pest[2]:
         if st.button(tr("Añadir hoja de ruta de 90 días","Add 90-day roadmap")):
             for x in plan90(p):
@@ -6465,7 +6756,7 @@ def canales59(p):
     estados=list(p["canales"].items())
     for c in p["v4"]["contacts"]:
         if str(c.get("type","")).casefold()=="twitch":
-            estados.append((str(c.get("name","")),c.get("state")))
+            estados.append((identidad66(c.get("name",""),"Twitch"),c.get("state")))
     pendientes,excluir=set(),set()
     for nombre,estado in estados:
         login=nombre.strip().lower().lstrip("@")
@@ -6813,6 +7104,9 @@ def tablero4(p):
     if "Estado" in v["panels"] or not p["confirmado"]:
         panel54(p,diagnostico)
         panel60(p,diagnostico,hoy)
+    seguimientos=tareas66(v,hoy)
+    if seguimientos and "Avisos" in v["panels"]:
+        enlace5(st,7,1,"avisos66",tr(f"PR · Revisar seguimientos pendientes ({len(seguimientos)})",f"PR · Review due follow-ups ({len(seguimientos)})"))
     semana59(p,diagnostico,hoy)
     graf,x=st.columns([1.3,1]) if {"Estado","Misiones"}<=set(v["panels"]) else (st,st)
     if "Estado" in v["panels"]:
@@ -7040,7 +7334,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,2):"simulador empresarial contratacion retraso marketing publisher anticipo flujo caja escenarios personal runway studio simulator cash flow",(5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,1):"contactos streamers directorio claves creadores influencers",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
+    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,2):"simulador empresarial contratacion retraso marketing publisher anticipo flujo caja escenarios personal runway studio simulator cash flow",(5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,0):"marketing manager campanas roi coste wishlist gasto rentabilidad atribucion",(7,1):"crm marketing manager contactos streamers directorio claves creadores influencers recordatorios seguimiento correo inventario steam",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
     opciones=list(dict.fromkeys(buscar60(q,sinonimos)))
     if not q:
         st.caption(tr("Fija tus herramientas en Inicio → Personalizar inicio. Busca también por AppID.",
@@ -7508,7 +7802,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 6.5</div>
+            <div class="crt-insert-coin">VERSION 6.6</div>
         </div>
 
     </div>
