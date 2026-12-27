@@ -1,4 +1,4 @@
-# INDIEPULSE V7.2. streamlit run app.py | python app.py --sync
+# INDIEPULSE V7.3. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -1033,747 +1033,134 @@ def saltar_a_benchmark(nombre_juego: str):
 
 
 # ==========================================================
-# ESTILO 16-BIT CRT ARCADE (CONTRASTE BLINDADO EN STREAMLIT)
-# ==========================================================
-@st.cache_data(show_spinner=False)
-def fuentes_locales5():
-    from pathlib import Path
-    import base64
-    carpeta=Path(__file__).parent/"fonts"
-    try:
-        css=(carpeta/"fonts.css").read_text(encoding="utf-8")
-        for i in range(4):
-            nombre=f"f{i}.ttf"
-            css=css.replace(nombre,"data:font/ttf;base64,"+base64.b64encode((carpeta/nombre).read_bytes()).decode())
-        return css
-    except OSError:
-        return "@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Press+Start+2P&display=swap');"
-st.markdown("<style>"+fuentes_locales5()+"</style>",unsafe_allow_html=True)
-st.markdown(
-    """
-    <style>
+# Tema Arcade · gráfico integrado para no depender de recursos externos
+st.html("""<style>
+:root,body,.stApp{--bg-main:#0d0e1c;--bg-panel:#16162a;--bg-card:#1a1b30;--text-main:#f6f5ff;--text-soft:#abaac6;--accent-cyan:#ae94ff;--accent-pink:#ff88ac;--accent-green:#51e6ba;--accent-gold:#ffe169;--edge:#2b2b45;--bg-btn-sec:#1a1b30;--bg-btn-sec-hover:#292947;--ink-dark:#121222;--accent-pink-bright:#ff89ad;--primary-color:#a589ff;--background-color:var(--bg-main);--secondary-background-color:var(--bg-panel);--text-color:var(--text-main)}
+body,.stApp,[data-testid=stAppViewContainer],header[data-testid=stHeader]{background:var(--bg-main)!important;color:var(--text-main)!important}
+body .stApp,body .stApp :is(h1,h2,h3,h4,p,button,input,textarea,select,li),[data-testid=stDialog]{font-family:"Segoe UI",Arial,sans-serif!important}
+.stApp :is(h1,h2,h3,h4){letter-spacing:-.03em;color:var(--text-main)}
+.stApp h3{font-size:1.75rem}.stApp h4{font-size:1.18rem}
+.stApp a{color:var(--accent-cyan)}
+.stApp :is([data-testid=stWidgetLabel],label,[data-testid=stMarkdownContainer],[data-testid=stIconMaterial]){color:inherit}
+.stApp [data-testid=stCaptionContainer] p{color:var(--text-soft)!important}
+.stApp [data-testid=stVerticalBlock]{gap:.85rem}
+.stApp [data-testid=stMain] .block-container{padding:3.35rem 3.5% 4rem!important;max-width:1580px}
+.stApp [data-testid=stHeader]{height:3rem}
+.stApp [data-testid=stHeader] button{color:var(--text-soft)}
+.stApp :is([data-testid=stButton],[data-testid=stDownloadButton],[data-testid=stFormSubmitButton],[data-testid=stLinkButton]) :is(button,a){
+border:1px solid #393854;background:var(--bg-card);color:var(--text-main);border-radius:8px;min-height:41px;padding:.48rem .86rem;font-weight:600;transition:background .15s}
+.stApp button p{font-size:.92rem;font-weight:550;line-height:1.4}
+.stApp :is([data-testid=stButton],[data-testid=stFormSubmitButton]) button[kind^=primary]{background:var(--accent-gold);border-color:transparent;color:#20172e}
+.stApp :is([data-testid=stButton],[data-testid=stFormSubmitButton]) button[kind^=primary]:hover{background:#ffed9c}
+.stApp button:not(:disabled):hover{border-color:var(--accent-cyan);color:var(--accent-cyan)}
+.stApp button:disabled{opacity:.55}
+.stApp :is(button,input,a,textarea):focus-visible{outline:2px solid var(--accent-cyan)!important;outline-offset:3px}
+.stApp :is([data-testid=stMetric],[data-testid=stForm],[data-testid=stExpander] details,[data-testid=stDataFrame],[data-testid=stTable],.crt-cartridge,[data-testid=stVerticalBlockBorderWrapper],.st-key-growth73,.st-key-plan73,.st-key-vs73){background:var(--bg-panel);border-radius:13px;border:1px solid var(--edge)}
+.stApp :is([data-testid=stMetric],.crt-cartridge){padding:17px}
+.stApp [data-testid=stDataFrame]{overflow:hidden}
+.stApp [data-testid=stMetricValue]{font-weight:700;font-size:1.7rem;letter-spacing:-.035em}
+.stApp [data-testid=stMetricLabel] p{color:var(--text-soft);white-space:normal}
+.stApp [data-testid=stExpander] summary{color:var(--text-main);border-radius:12px;padding:12px}
+.stApp [data-testid=stExpander] summary:hover{background:var(--bg-card)}
+.stApp [data-baseweb=select]>div,.stApp [data-baseweb=input],.stApp [data-baseweb=textarea],.stApp [data-baseweb=base-input],.stApp [data-baseweb=popover],.stApp [data-testid=stNumberInput] button,div[role=dialog],div[role=listbox],ul[data-baseweb=menu]{background:var(--bg-card)!important;color:var(--text-main)!important;border-color:var(--edge)!important;border-radius:8px}
+.stApp :is(input,textarea,[data-baseweb=select] svg){color:var(--text-main)!important;-webkit-text-fill-color:var(--text-main)}
+.stApp [data-baseweb=tag]{background:#423568;color:white}
+.stApp [data-testid=stTabs] [role=tablist]{gap:20px;overflow-x:auto;border-bottom:1px solid var(--edge);scrollbar-width:thin}
+.stApp [role=tab]{color:var(--text-soft);padding:9px 1px;flex-shrink:0;height:auto}
+.stApp [role=tab][aria-selected=true]{color:var(--accent-cyan);border-bottom:2px solid var(--accent-cyan)}
+.stApp [data-baseweb=tab-highlight],.stApp [data-baseweb=tab-border]{display:none}
+.stApp [data-testid=stProgress] [role=progressbar]>div>div{background:var(--accent-cyan)}
+.pixel-badge,.pixel-badge-gold{padding:.25rem .55rem;border-radius:7px;background:#302952;color:#d4c6ff;display:inline-block;margin:.15rem}.pixel-badge-gold{color:var(--accent-gold)}
+.crt-specs{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.crt-k{color:var(--text-soft)}
+.stApp section[data-testid=stSidebar]{background:#121222;border-right:1px solid var(--edge)}
+.stApp [data-testid=stSidebarUserContent]{padding:0 15px 20px}
+.stApp [data-testid=stSidebarHeader]{height:2.5rem;padding:0 12px}
+.stApp [data-testid=stSidebar] [data-testid=stVerticalBlock]{gap:3px}
+.brand73{display:flex;align-items:center;gap:11px;padding:0 8px 10px;color:#faf8ff;font-size:21px;font-weight:900;letter-spacing:-.8px;line-height:1.04}
+.brand73 small{color:#ffe169;font:bold 12px monospace;letter-spacing:4.7px;display:block;margin-top:4px}
+.group73{font:bold 12px monospace;letter-spacing:1.45px;text-transform:uppercase;color:#9e9cbb;margin:20px 11px 6px}
+.stApp [data-testid=stSidebar] [class*=st-key-side4] button[kind]{justify-content:flex-start;background:none;color:#bebed4;border:0;text-align:left;gap:13px;padding:9px 14px;min-height:41px}
+.stApp [data-testid=stSidebar] [class*=st-key-side4] button p{font-size:15px;font-weight:500}
+.stApp [data-testid=stSidebar] [class*=st-key-side4] button[kind]:hover{background:#262540;color:white}
+.stApp [data-testid=stSidebar] [class*=st-key-side4] button[kind=primary]{color:#ded3ff;background:#322656;box-shadow:inset 3px 0 #a383ff}
+.stApp [data-testid=stSidebar] [data-testid=stExpander] details{margin:12px 0 6px}
+.stApp [data-testid=stSidebar] [data-testid=stCaptionContainer] p{font-size:13px}
+.stApp .st-key-top73{padding:6px 0 16px;border-bottom:1px solid var(--edge);margin-bottom:5px}
+.stApp .st-key-top73 [data-testid=stHorizontalBlock]{display:grid;grid-template-columns:minmax(210px,360px) 1fr 40px 42px;align-items:center}
+.stApp :is(.st-key-top73,.st-key-head73) [data-testid=stColumn]{width:100%;min-width:0}
+.stApp .st-key-top73 .st-key-find5 button{justify-content:flex-start;color:var(--text-soft);font-weight:400}
+.st-key-find5 button:after{content:"Ctrl K";margin-left:auto;border:1px solid #45435c;font-size:12px;padding:2px 6px;border-radius:5px}
+.stApp .st-key-bell73 button{background:transparent;border:0;padding:4px;gap:0}
+.stApp .st-key-perfil73 button{background:#433473;color:#e1d7ff;width:39px;height:39px;min-height:39px;border:1px solid #7463ac;border-radius:50%;padding:0}
+.modo73,.week73 span{font-size:13px;color:var(--text-soft);background:#ffffff0b;border:1px solid #8e87bf40;padding:4px 9px;border-radius:6px;width:fit-content;margin-left:auto;font-weight:500;letter-spacing:0}
+.stApp .st-key-head73 [data-testid=stHorizontalBlock]{display:grid;grid-template-columns:1fr minmax(140px,210px);align-items:center}
+.st-key-head73 h3{padding:0!important;line-height:1.25}
+.stApp .st-key-hero73{isolation:isolate;position:relative;overflow:hidden;padding:28px 32px;border-radius:16px;background:#1d1938;gap:21px!important}
+.st-key-hero73:before,.st-key-hero73:after{content:"";position:absolute;inset:0;pointer-events:none;z-index:-2}
+.st-key-hero73:before{image-rendering:pixelated;background:url(data:image/png;base64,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) center/100% 100% no-repeat}
+.st-key-hero73:after{z-index:-1;background:linear-gradient(90deg,#18162f 2%,#1d1738fa 17%,#251844d9 31%,#2b1d4d55 49%,transparent 68%)}
+.st-key-hero73 .ip73{color:#f6f5ff;max-width:65%;overflow-wrap:anywhere}
+.kicker73{color:#d4c6ff;font:bold 12px monospace;letter-spacing:1.5px;text-transform:uppercase;display:flex;gap:9px;align-items:center}
+.kicker73:before{content:"";width:8px;height:8px;background:#51e6ba;box-shadow:0 0 12px #61e7ba77;border-radius:50%}
+.title73{font-size:clamp(34px,3.8vw,54px);line-height:1.12;letter-spacing:-2px;margin:10px 0 14px;font-weight:800;text-shadow:0 2px 5px #19163144}
+.tags73{display:flex;flex-wrap:wrap;gap:7px}
+.tags73 span{font-size:13px;color:#eeeafd;background:#221d40bb;border:1px solid #ffffff19;padding:4px 9px;border-radius:6px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.stApp .st-key-hero73 button[kind=primary]{padding:11px 17px;color:#20172e!important;background:#ffe169}
+.stApp .st-key-hero73 button p{font-weight:700}
+.stApp .st-key-stats73 [data-testid=stHorizontalBlock]{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.stApp .st-key-stats73 [data-testid=stColumn]{width:100%;min-width:0}
+.stApp .st-key-stats73 button[kind]{position:relative;text-align:left;justify-content:flex-start;padding:17px;background:var(--bg-panel);border:1px solid var(--edge);border-radius:13px}
+.stApp .st-key-stats73 button:hover{border-color:var(--accent-cyan)}
+.stApp .st-key-stats73 button p{font-size:13px;font-weight:400;color:var(--text-soft);line-height:1.55}
+.stApp .st-key-stats73 button p:first-line{font-size:15px;font-weight:500}
+.stApp .st-key-stats73 button p:before{content:"";display:inline-block;width:19px;height:19px;vertical-align:-4px;margin-right:8px;background:var(--ico73) center/contain no-repeat}
+.stApp .st-key-stats73 button strong{color:var(--text-main);font-size:clamp(22px,2.1vw,32px);letter-spacing:-1px;line-height:1.65}
+.st-key-stats73 button:after{content:"";position:absolute;right:13px;bottom:19px;width:29%;height:34px;background:var(--mini73) center/contain no-repeat}
+.st-key-kpi730 button{--ico73:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOSIgaGVpZ2h0PSIxOSIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNiNzlhZmYiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMCA1SDRWMjBIMjBWOUg0TTIwIDEzSDE1VjE2SDIwIi8+PC9zdmc+)}
+.st-key-kpi731 button{--ico73:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOSIgaGVpZ2h0PSIxOSIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM0ZGU1YzEiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xMiAyTDE1IDlMMjIgMTBMMTcgMTVMMTggMjJMMTIgMThMNiAyMkw3IDE1TDIgMTBMOSA5WiIvPjwvc3ZnPg==)}
+.st-key-kpi732 button{--ico73:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOSIgaGVpZ2h0PSIxOSIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiM2NGNhZmYiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yIDEyQTEwIDEwIDAgMSAxIDIyIDEyQTEwIDEwIDAgMSAxIDIgMTJNNyAxMkE1IDUgMCAxIDEgMTcgMTJBNSA1IDAgMSAxIDcgMTJNMTIgMTJMMjEgMyIvPjwvc3ZnPg==)}
+.st-key-kpi733 button{--ico73:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOSIgaGVpZ2h0PSIxOSIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZjliODgiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0zIDVIMjFWMjFIM1pNMyAxMEgyMU04IDNWN00xNiAzVjciLz48L3N2Zz4=)}
+.stApp .st-key-growth73,.stApp .st-key-plan73,.stApp .st-key-vs73{padding:20px;background:var(--bg-panel);border-radius:13px}
+.week73{display:flex;align-items:center;gap:5px;font-weight:700;font-size:19px;letter-spacing:-.5px}
+.st-key-plan73 [data-testid=stCheckbox]{padding:8px 0 15px;border-bottom:1px solid var(--edge)}
+.stApp .st-key-check73 button{background:transparent;color:var(--accent-cyan);padding:0;border:0}
+.st-key-plan73 label{gap:7px}
+.st-key-growth73 h4{padding:0!important}
+.ip-cover{transition:transform .18s ease}.ip-cover:hover{transform:translateY(-3px)}
+.st-key-mesgrid [data-testid=stHorizontalBlock]{flex-wrap:nowrap!important;gap:.22rem!important}
+.st-key-mesgrid [data-testid=stColumn]{min-width:0!important;width:14%!important;flex:1 1 0%!important}
+.st-key-mesgrid [data-testid=stButton] button{min-height:3.3rem!important;padding:3px!important}
+@media(min-width:1000px){section[data-testid=stSidebar][aria-expanded=true]{width:234px!important;min-width:234px!important;max-width:234px!important}}
+@media(max-width:1250px){.st-key-stats73 button:after{display:none}.stApp .st-key-stats73 button[kind]{padding:13px}}
+@media(max-width:1020px){.stApp .st-key-stats73 [data-testid=stHorizontalBlock]{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.st-key-hero73:before{width:135%;left:-27%}.st-key-hero73 .ip73{max-width:80%}}
+@media(max-width:720px){.stApp .st-key-top73 [data-testid=stHorizontalBlock]{grid-template-columns:1fr auto 35px 40px;gap:6px}.st-key-find5 button:after{display:none}.stApp .st-key-top73 .st-key-find5 button{padding:5px}.stApp .st-key-top73 .st-key-find5 button p{font-size:0}.stApp .st-key-head73 [data-testid=stHorizontalBlock]{grid-template-columns:minmax(0,1fr) 44%}.stApp h3{font-size:22px;overflow-wrap:anywhere}.stApp .st-key-hero73{padding:22px 17px}.st-key-hero73:before{width:208%;left:-80%}.st-key-hero73:after{background:linear-gradient(90deg,#18162ffa 0%,#1d1738dc 26%,transparent 80%)}.st-key-hero73 .ip73{max-width:96%}.stApp .st-key-stats73 button[kind]{padding:12px 9px}.stApp .st-key-stats73 button p:first-line{font-size:13px}.stApp .st-key-stats73 button p{font-size:12px}.stApp [data-testid=stMain] .block-container{padding-inline:4%!important}}
 
-    :root, .stApp {
-        color-scheme: dark !important;
-        --primary-color: #FF2A6D;
-        --background-color: #0D1026;
-        --secondary-background-color: #14193B;
-        --text-color: #F5F7FF;
+.brand73:before{content:"";background:url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNSIgdmlld0JveD0iMCAwIDEyIDExIiBmaWxsPSIjZmZlMTY5IiBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiPjxwYXRoIGQ9Ik0yIDBIM1YxSDJaTTkgMEgxMFYxSDlaTTMgMUg0VjJIM1pNOCAxSDlWMkg4Wk0yIDJIMTBWM0gxMVY0SDEyVjhIMTFWNkgxMFY5SDhWOEg0VjlIMlY2SDFWOEgwVjRIMVYzSDJaIE0xIDlIM1YxMEgxWk05IDlIMTFWMTBIOVoiLz48cGF0aCBmaWxsPSIjMTMxMzI3IiBkPSJNMyA0SDVWNkgzWk03IDRIOVY2SDdaIi8+PC9zdmc+) center/contain no-repeat;width:35px;height:34px;flex-shrink:0}
+.st-key-find5 button:after,.week73 span:empty{display:none!important}
+.stApp :is([class*=st-key-side4],[class*=st-key-kpi73],.st-key-find5) button>div{justify-content:flex-start!important;width:100%;text-align:left}
+.stApp [data-testid=stSidebarContent]{padding-inline:0!important}
+.stApp [data-testid=stSidebarUserContent]{width:100%;margin:0!important;padding:0 15px 20px!important}
+.stApp .st-key-stats73 button:after{bottom:42px;width:23%;height:28px}
+.stApp .st-key-growth73 [data-testid=stHorizontalBlock]{display:grid;grid-template-columns:1fr minmax(100px,25%);align-items:center}
+.stApp .st-key-growth73 [data-testid=stColumn]{min-width:0;width:100%}
+.stApp .st-key-growth73 .week73 span{background:none;border:none;margin-left:0}
+.stApp [data-testid=stCaptionContainer],.stApp [data-testid=stCaptionContainer] p{opacity:1!important;color:var(--text-soft)!important}
+.stApp :is(.react-aria-ComboBox,.react-aria-Select,[data-testid=stNumberInput],[data-testid=stTextInput],[data-testid=stTextArea],[data-testid=stDateInput],[data-testid=stMultiSelect]) :is(div:has(>input:not([type=hidden])),div:has(>textarea),[role=group],input,textarea),.stApp .react-aria-ComboBox>div:first-child{background-color:var(--bg-card)!important;border-color:var(--edge)!important;color:var(--text-main)!important}
+.stApp [data-testid=stCheckbox] label>div:last-child{color:var(--text-main)}
+.stApp [data-testid=stSidebar] [class*=st-key-side4] button[kind] p{color:inherit!important}
+.stApp [role=tablist] [role=tab] p{font-size:.92rem;color:inherit!important}
+.stApp [role=tablist] [role=tab][aria-selected=true]{border-bottom-color:var(--accent-cyan)!important}
+.stApp .st-key-hero73 button[kind=primary] p{color:#20172e!important}
+@media(min-width:1000px){.stApp section[data-testid=stSidebar]:not([aria-expanded=false]):not([aria-hidden=true]){max-width:234px!important;min-width:234px!important;width:234px!important}}
+@media(max-width:600px){.modo73{font-size:11px;padding:4px}.stApp .st-key-top73 .st-key-find5 button{font-size:0}.stApp .st-key-top73 .st-key-find5 button>div{justify-content:center!important}.stApp .st-key-top73 [data-testid=stHorizontalBlock]{grid-template-columns:minmax(40px,1fr) auto 34px 40px}.stApp .st-key-find5 button [data-testid*=Shortcut]{display:none!important}}
+.stApp .st-key-growth73 [data-testid=stCaptionContainer] p{font-size:.92rem}
+.stApp [data-testid=stMain] .st-key-top73 .st-key-find5 button p{font-weight:400}
+.stApp [data-testid=stMain] .st-key-head73 h3{margin:0!important}
+.stApp [data-testid=stMain] [data-testid=stMultiSelect] [data-baseweb=tag],.stApp [data-testid=stMultiSelect] [data-testid=stMultiSelectTag]{background:#423568!important;color:#f5f2ff!important}
+@media(min-width:1251px){.stApp .st-key-stats73 button strong{overflow-wrap:anywhere}.st-key-stats73 button:after{width:21%;bottom:46px}}
+@media(max-width:480px){.stApp .st-key-stats73 button strong{font-size:clamp(16px,5vw,21px);white-space:normal}.stApp .st-key-head73 h3{font-size:1.28rem}.stApp .st-key-head73 [data-testid=stHorizontalBlock]{gap:5px}}
+</style>""")
 
-        --bg-main: #0D1026;
-        --bg-panel: #080B1A;
-        --bg-card: #121738;
-        --bg-btn-sec: #1B2354;
-        --bg-btn-sec-hover: #28347A;
-        --text-main: #F5F7FF;
-        --text-soft: #C7D2FE;
-        --accent-cyan: #05D9E8;
-        --accent-pink: #E11D62;
-        --accent-pink-bright: #FF2A6D;
-        --accent-gold: #FFD700;
-        --accent-green: #4ADE80;
-        --ink-dark: #050714;
-    }
-
-    /* Fondo principal y rejilla CRT de extremo a extremo */
-    html, body, .stApp, div[data-testid="stAppViewContainer"] {
-        background-color: var(--bg-main) !important;
-        background-image:
-            linear-gradient(rgba(5, 217, 232, 0.06) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(5, 217, 232, 0.06) 1px, transparent 1px) !important;
-        background-size: 26px 26px !important;
-        color: var(--text-main) !important;
-        font-family: 'Chakra Petch', system-ui, sans-serif !important;
-    }
-
-    /* Blindar iconos Material Symbols de Streamlit */
-    span[data-testid="stIconMaterial"],
-    [data-testid="stIconMaterial"] {
-        font-family: 'Material Symbols Rounded', 'Material Symbols Outlined', sans-serif !important;
-        font-size: 1.2rem !important;
-        line-height: 1 !important;
-        letter-spacing: normal !important;
-        text-transform: none !important;
-        flex-shrink: 0 !important;
-        color: var(--accent-cyan) !important;
-    }
-
-    /* Ocultar sidebar y estilizar barra superior */
-
-    header[data-testid="stHeader"] {
-        background-color: #090C1F !important;
-        border-bottom: 3px solid var(--accent-cyan) !important;
-    }
-    header[data-testid="stHeader"] button,
-    header[data-testid="stHeader"] span,
-    header[data-testid="stHeader"] svg {
-        color: var(--text-main) !important;
-        fill: var(--text-main) !important;
-    }
-    div[data-testid="stMainMenuPopover"],
-    ul[data-testid="stMainMenuList"] {
-        background-color: var(--bg-panel) !important;
-        border: 2px solid var(--accent-cyan) !important;
-        border-radius: 0px !important;
-        color: var(--text-main) !important;
-    }
-    ul[data-testid="stMainMenuList"] li,
-    ul[data-testid="stMainMenuList"] span,
-    ul[data-testid="stMainMenuList"] div {
-        color: var(--text-main) !important;
-        background-color: transparent !important;
-    }
-    ul[data-testid="stMainMenuList"] li:hover {
-        background-color: var(--bg-btn-sec-hover) !important;
-    }
-
-    /* Títulos arcade con buen tamaño y alto contraste */
-    h1, h2, h3 {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 1.0rem !important;
-        line-height: 1.65 !important;
-        text-transform: uppercase !important;
-        color: var(--accent-gold) !important;
-        text-shadow: 3px 3px 0px var(--ink-dark) !important;
-        margin-top: 0.45rem !important;
-        margin-bottom: 0.9rem !important;
-    }
-    h4 {
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 1.08rem !important;
-        font-weight: 700 !important;
-        line-height: 1.35 !important;
-        text-transform: uppercase !important;
-        letter-spacing: 0.05em !important;
-        color: var(--accent-cyan) !important;
-        text-shadow: 2px 2px 0px var(--ink-dark) !important;
-        margin-bottom: 0.5rem !important;
-    }
-
-    /* Texto de contenido (solo dentro de contenedores de texto, nunca sobre botones) */
-    div[data-testid="stMarkdownContainer"] p,
-    div[data-testid="stMarkdownContainer"] li,
-    div[data-testid="stText"],
-    div[data-testid="stSpinner"] p {
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 1.02rem !important;
-        line-height: 1.55 !important;
-        color: var(--text-main) !important;
-    }
-    div[data-testid="stMarkdownContainer"] strong {
-        color: var(--accent-gold) !important;
-        font-weight: 700 !important;
-    }
-    div[data-testid="stMarkdownContainer"] a {
-        color: var(--accent-cyan) !important;
-        font-weight: 600 !important;
-    }
-    div[data-testid="stMarkdownContainer"] code,
-    code {
-        background-color: #1D2559 !important;
-        color: #F5F7FF !important;
-        border: 1px solid #39489A !important;
-        border-radius: 0px !important;
-        padding: 1px 5px !important;
-        font-family: monospace !important;
-    }
-    div[data-testid="stCaptionContainer"],
-    div[data-testid="stCaptionContainer"] p {
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.92rem !important;
-        color: var(--text-soft) !important;
-    }
-
-    /* Etiquetas de formularios */
-    div[data-testid="stWidgetLabel"] label,
-    div[data-testid="stWidgetLabel"] p,
-    div[data-testid="stCheckbox"] label p,
-    div[data-testid="stToggle"] label p {
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.92rem !important;
-        font-weight: 700 !important;
-        letter-spacing: 0.04em !important;
-        color: var(--text-soft) !important;
-        text-transform: uppercase !important;
-    }
-
-    /* Slider (valores numéricos arriba y abajo) */
-    div[data-testid="stSliderTickBarMin"],
-    div[data-testid="stSliderTickBarMax"],
-    div[data-testid="stSliderThumbValue"],
-    div[data-baseweb="slider"] div {
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-weight: 600 !important;
-        color: var(--text-main) !important;
-    }
-
-    /* Tooltips */
-    div[data-testid="stTooltipContent"],
-    div[data-baseweb="tooltip"],
-    div[role="tooltip"] {
-        background-color: var(--bg-panel) !important;
-        border: 2px solid var(--accent-cyan) !important;
-        border-radius: 0px !important;
-        color: var(--text-main) !important;
-    }
-    div[data-testid="stTooltipContent"] *,
-    div[data-baseweb="tooltip"] *,
-    div[role="tooltip"] * {
-        color: var(--text-main) !important;
-        font-family: 'Chakra Petch', sans-serif !important;
-    }
-    button[data-testid="stTooltipIcon"] svg {
-        fill: var(--accent-cyan) !important;
-        color: var(--accent-cyan) !important;
-    }
-
-    /* Divisor pixel */
-    hr {
-        border: none !important;
-        border-top: 3px dashed #334085 !important;
-    }
-
-    /* Marquesina CRT superior */
-    .crt-marquee {
-        position: relative;
-        background: linear-gradient(180deg, #1E1348 0%, #090C1F 100%);
-        border: 4px solid var(--accent-cyan);
-        box-shadow:
-            inset 0 0 0 4px var(--ink-dark),
-            inset 0 0 28px rgba(5, 217, 232, 0.22),
-            6px 6px 0px var(--ink-dark);
-        padding: 18px 22px;
-        margin-bottom: 20px;
-        overflow: hidden;
-    }
-    .crt-marquee::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: repeating-linear-gradient(
-            0deg,
-            rgba(0, 0, 0, 0.16) 0px,
-            rgba(0, 0, 0, 0.16) 2px,
-            transparent 2px,
-            transparent 4px
-        );
-        pointer-events: none;
-    }
-    .crt-status-bar {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 10px;
-        font-family: 'Chakra Petch', sans-serif;
-        font-size: 0.86rem;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        color: var(--accent-green);
-        border-bottom: 2px dashed #3B4687;
-        padding-bottom: 9px;
-        margin-bottom: 13px;
-    }
-    .pixel-coin {
-        display: inline-block;
-        width: 10px;
-        height: 10px;
-        background-color: var(--accent-gold);
-        box-shadow: 2px 2px 0px var(--accent-pink-bright);
-        margin-right: 8px;
-    }
-    .crt-title-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 12px;
-    }
-    .crt-title {
-        font-family: 'Press Start 2P', monospace;
-        font-size: 1.48rem;
-        line-height: 1.35;
-        color: var(--accent-gold);
-        text-shadow: 3px 3px 0px var(--accent-pink-bright), 6px 6px 0px var(--ink-dark);
-        margin: 0;
-    }
-    .crt-insert-coin {
-        background-color: var(--accent-pink);
-        color: #FFFFFF;
-        border: 3px solid #FFFFFF;
-        box-shadow: 4px 4px 0px var(--ink-dark);
-        font-family: 'Press Start 2P', monospace;
-        font-size: 0.65rem;
-        padding: 8px 12px;
-        letter-spacing: 0.05em;
-    }
-    .crt-sub {
-        font-family: 'Chakra Petch', sans-serif;
-        font-size: 1.04rem;
-        color: var(--text-main);
-        margin: 10px 0 0 0;
-    }
-
-    /* Botonera Arcade de navegación */
-    div[role="radiogroup"] {
-        display: flex !important;
-        flex-direction: row !important;
-        flex-wrap: wrap !important;
-        gap: 12px !important;
-        margin-bottom: 18px !important;
-    }
-    div[role="radiogroup"] > label {
-        background-color: var(--bg-btn-sec) !important;
-        border-top: 3px solid #6374D4 !important;
-        border-left: 3px solid #6374D4 !important;
-        border-right: 3px solid var(--ink-dark) !important;
-        border-bottom: 5px solid var(--ink-dark) !important;
-        border-radius: 0px !important;
-        box-shadow: 4px 4px 0px var(--ink-dark) !important;
-        padding: 10px 15px !important;
-        margin: 0 !important;
-        cursor: pointer !important;
-    }
-    div[role="radiogroup"] > label p,
-    div[role="radiogroup"] > label span:not([data-testid="stIconMaterial"]),
-    div[role="radiogroup"] > label div {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.62rem !important;
-        line-height: 1.45 !important;
-        color: #F5F7FF !important;
-        text-shadow: none !important;
-    }
-    div[role="radiogroup"] > label:hover {
-        background-color: var(--bg-btn-sec-hover) !important;
-    }
-    div[role="radiogroup"] > label:has(input:checked),
-    div[role="radiogroup"] > label[data-checked="true"] {
-        background-color: var(--accent-pink) !important;
-        border-top: 3px solid #FF94B8 !important;
-        border-left: 3px solid #FF94B8 !important;
-        border-right: 3px solid #6B0024 !important;
-        border-bottom: 3px solid #6B0024 !important;
-        transform: translate(2px, 2px) !important;
-        box-shadow: 2px 2px 0px var(--ink-dark) !important;
-    }
-    div[role="radiogroup"] > label:has(input:checked) p,
-    div[role="radiogroup"] > label:has(input:checked) span:not([data-testid="stIconMaterial"]),
-    div[role="radiogroup"] > label[data-checked="true"] p {
-        color: #FFFFFF !important;
-        text-shadow: 2px 2px 0px var(--ink-dark) !important;
-    }
-    div[role="radiogroup"] > label > div:first-child {
-        display: none !important;
-    }
-
-    /* Monitores CRT individuales para KPIs */
-    div[data-testid="stMetric"] {
-        background: radial-gradient(circle at top left, #18204F 0%, #090C1F 100%) !important;
-        border: 3px solid var(--accent-cyan) !important;
-        border-radius: 0px !important;
-        box-shadow:
-            inset 0 0 0 3px var(--ink-dark),
-            inset 0 0 18px rgba(5, 217, 232, 0.16),
-            5px 5px 0px var(--ink-dark) !important;
-        padding: 14px 16px !important;
-    }
-    div[data-testid="stMetricLabel"],
-    div[data-testid="stMetricLabel"] p,
-    div[data-testid="stMetricLabel"] div {
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.84rem !important;
-        font-weight: 700 !important;
-        letter-spacing: 0.05em !important;
-        color: var(--text-soft) !important;
-        text-transform: uppercase !important;
-    }
-    div[data-testid="stMetricValue"],
-    div[data-testid="stMetricValue"] div {
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 1.55rem !important;
-        font-weight: 700 !important;
-        line-height: 1.3 !important;
-        color: var(--accent-gold) !important;
-        text-shadow: 2px 2px 0px var(--ink-dark) !important;
-        margin-top: 4px !important;
-    }
-    div[data-testid="stMetricDelta"],
-    div[data-testid="stMetricDelta"] div {
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.9rem !important;
-        font-weight: 600 !important;
-        color: var(--accent-green) !important;
-    }
-    div[data-testid="stMetricDelta"] svg {
-        fill: var(--accent-green) !important;
-    }
-
-    /* Pestañas estilo selector de nivel */
-    div[data-baseweb="tab-list"] {
-        background-color: transparent !important;
-        border-bottom: 2px solid #2A3570 !important;
-    }
-    button[data-baseweb="tab"] {
-        background-color: transparent !important;
-    }
-    button[data-baseweb="tab"],
-    button[data-baseweb="tab"] p,
-    button[data-baseweb="tab"] div {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.66rem !important;
-        line-height: 1.45 !important;
-        text-transform: uppercase !important;
-        color: var(--text-soft) !important;
-    }
-    button[data-baseweb="tab"]:hover p,
-    button[data-baseweb="tab"][aria-selected="true"],
-    button[data-baseweb="tab"][aria-selected="true"] p,
-    button[data-baseweb="tab"][aria-selected="true"] div {
-        color: var(--accent-gold) !important;
-        text-shadow: 2px 2px 0px var(--ink-dark) !important;
-    }
-    div[data-baseweb="tab-highlight"] {
-        background-color: var(--accent-pink-bright) !important;
-        height: 4px !important;
-    }
-
-    /* Cartucho / Ficha de juego */
-    .crt-cartridge {
-        position: relative;
-        background: linear-gradient(180deg, #151B42 0%, #090C1F 100%) !important;
-        color: var(--text-main) !important;
-        border: 3px solid var(--accent-pink-bright);
-        box-shadow:
-            inset 0 0 0 3px var(--ink-dark),
-            6px 6px 0px var(--ink-dark);
-        padding: 16px 18px;
-        margin: 10px 0 16px 0;
-    }
-    .crt-cartridge p {
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.98rem !important;
-        line-height: 1.5 !important;
-        color: var(--text-main) !important;
-    }
-    .pixel-badge {
-        display: inline-block;
-        font-family: 'Chakra Petch', sans-serif;
-        font-weight: 700;
-        background-color: #1D265B;
-        color: #F5F7FF !important;
-        border: 2px solid var(--accent-cyan);
-        padding: 3px 9px;
-        font-size: 0.78rem;
-        line-height: 1.3;
-        margin: 3px 5px 3px 0;
-    }
-    .pixel-badge-gold {
-        background-color: var(--accent-gold);
-        color: #050714 !important;
-        border-color: #050714;
-    }
-    .crt-specs {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px 14px;
-        margin-top: 12px;
-        padding-top: 12px;
-        border-top: 2px dashed #3B4687;
-        font-family: 'Chakra Petch', sans-serif;
-        font-size: 0.95rem;
-        color: var(--text-main) !important;
-    }
-    .crt-k {
-        font-family: 'Chakra Petch', sans-serif;
-        color: var(--accent-cyan) !important;
-        font-size: 0.76rem;
-        font-weight: 700;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-        display: block;
-        margin-bottom: 2px;
-    }
-
-    /* Botones secundarios y de descarga (oscuro + borde cian + texto blanco SIEMPRE) */
-    button[kind="secondary"],
-    button[data-testid="stBaseButton-secondary"],
-    button[data-testid="baseButton-secondary"],
-    button[data-testid="stBaseButton-secondaryFormSubmit"],
-    div[data-testid="stDownloadButton"] button,
-    div[data-testid="stButton"] > button:not([kind="primary"]):not([data-testid*="primary"]) {
-        background-color: var(--bg-btn-sec) !important;
-        border-top: 2px solid var(--accent-cyan) !important;
-        border-left: 2px solid var(--accent-cyan) !important;
-        border-right: 3px solid var(--ink-dark) !important;
-        border-bottom: 5px solid var(--ink-dark) !important;
-        border-radius: 0px !important;
-        box-shadow: 3px 3px 0px var(--ink-dark) !important;
-        color: #FFFFFF !important;
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.92rem !important;
-        font-weight: 700 !important;
-        letter-spacing: 0.03em !important;
-        padding: 9px 15px !important;
-    }
-    button[kind="secondary"] p,
-    button[kind="secondary"] span:not([data-testid="stIconMaterial"]),
-    button[data-testid="stBaseButton-secondary"] p,
-    button[data-testid="stBaseButton-secondary"] span:not([data-testid="stIconMaterial"]),
-    button[data-testid="baseButton-secondary"] p,
-    div[data-testid="stDownloadButton"] button p,
-    div[data-testid="stDownloadButton"] button span:not([data-testid="stIconMaterial"]),
-    div[data-testid="stButton"] > button:not([kind="primary"]):not([data-testid*="primary"]) p,
-    div[data-testid="stButton"] > button:not([kind="primary"]):not([data-testid*="primary"]) span:not([data-testid="stIconMaterial"]) {
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.92rem !important;
-        font-weight: 700 !important;
-        color: #FFFFFF !important;
-        text-shadow: none !important;
-    }
-    button[kind="secondary"]:hover,
-    button[data-testid="stBaseButton-secondary"]:hover,
-    div[data-testid="stDownloadButton"] button:hover,
-    div[data-testid="stButton"] > button:not([kind="primary"]):not([data-testid*="primary"]):hover {
-        background-color: var(--bg-btn-sec-hover) !important;
-        border-color: var(--accent-gold) !important;
-    }
-    button[kind="secondary"]:active,
-    button[data-testid="stBaseButton-secondary"]:active,
-    div[data-testid="stDownloadButton"] button:active {
-        transform: translate(2px, 2px) !important;
-        border-bottom-width: 3px !important;
-    }
-
-    /* Botón Start Principal (magenta sólido + texto blanco SIEMPRE) */
-    button[kind="primary"],
-    button[data-testid="stBaseButton-primary"],
-    button[data-testid="baseButton-primary"],
-    button[data-testid="stBaseButton-primaryFormSubmit"] {
-        background-color: var(--accent-pink) !important;
-        border-top: 3px solid #FF94B8 !important;
-        border-left: 3px solid #FF94B8 !important;
-        border-right: 3px solid #6B0024 !important;
-        border-bottom: 5px solid #6B0024 !important;
-        border-radius: 0px !important;
-        box-shadow: 4px 4px 0px var(--ink-dark) !important;
-        color: #FFFFFF !important;
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.66rem !important;
-        line-height: 1.5 !important;
-        padding: 11px 16px !important;
-        text-transform: uppercase !important;
-    }
-    button[kind="primary"] p,
-    button[kind="primary"] span:not([data-testid="stIconMaterial"]),
-    button[data-testid="stBaseButton-primary"] p,
-    button[data-testid="stBaseButton-primary"] span:not([data-testid="stIconMaterial"]),
-    button[data-testid="baseButton-primary"] p {
-        font-family: 'Press Start 2P', monospace !important;
-        font-size: 0.66rem !important;
-        color: #FFFFFF !important;
-        text-shadow: 2px 2px 0px var(--ink-dark) !important;
-    }
-    button[kind="primary"]:hover,
-    button[data-testid="stBaseButton-primary"]:hover {
-        background-color: #FF2A6D !important;
-    }
-    button[kind="primary"]:active,
-    button[data-testid="stBaseButton-primary"]:active {
-        transform: translate(2px, 2px) !important;
-        border-bottom-width: 3px !important;
-    }
-
-    /* Inputs, Selectboxes, Multiselects y Textareas (un solo borde, fondo oscuro sólido) */
-    div[data-baseweb="select"] > div,
-    div[data-baseweb="input"],
-    div[data-baseweb="textarea"] {
-        background-color: var(--bg-panel) !important;
-        border: 2px solid var(--accent-cyan) !important;
-        border-radius: 0px !important;
-        box-shadow: 3px 3px 0px var(--ink-dark) !important;
-        color: var(--text-main) !important;
-    }
-    div[data-baseweb="base-input"],
-    div[data-baseweb="input"] > div,
-    div[data-baseweb="textarea"] > div,
-    div[data-baseweb="select"] > div > div {
-        background-color: transparent !important;
-        border: none !important;
-        box-shadow: none !important;
-    }
-    div[data-baseweb="select"] span:not([data-testid="stIconMaterial"]),
-    div[data-baseweb="select"] input,
-    input,
-    textarea {
-        color: var(--text-main) !important;
-        -webkit-text-fill-color: var(--text-main) !important;
-        background-color: transparent !important;
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.98rem !important;
-        caret-color: var(--accent-cyan) !important;
-    }
-    div[data-baseweb="select"] svg {
-        fill: var(--accent-cyan) !important;
-        color: var(--accent-cyan) !important;
-    }
-    input::placeholder,
-    textarea::placeholder {
-        color: #94A3D8 !important;
-        -webkit-text-fill-color: #94A3D8 !important;
-        opacity: 1 !important;
-    }
-
-    /* Etiquetas dentro de multiselect */
-    span[data-baseweb="tag"] {
-        background-color: var(--accent-pink) !important;
-        border: 2px solid #FFFFFF !important;
-        border-radius: 0px !important;
-    }
-    span[data-baseweb="tag"] span:not([data-testid="stIconMaterial"]),
-    span[data-baseweb="tag"] svg {
-        color: #FFFFFF !important;
-        fill: #FFFFFF !important;
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.88rem !important;
-        font-weight: 700 !important;
-    }
-
-    /* Menús desplegables abiertos (renderizados en portal fuera de .stApp) */
-    div[data-baseweb="popover"],
-    div[data-baseweb="popover"] > div,
-    ul[data-baseweb="menu"],
-    ul[role="listbox"],
-    div[role="listbox"] {
-        background-color: var(--bg-panel) !important;
-        border: 2px solid var(--accent-cyan) !important;
-        border-radius: 0px !important;
-        color: var(--text-main) !important;
-    }
-    li[role="option"],
-    div[role="option"],
-    ul[data-baseweb="menu"] li,
-    ul[data-baseweb="menu"] li div,
-    ul[data-baseweb="menu"] li span {
-        background-color: transparent !important;
-        color: var(--text-main) !important;
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.96rem !important;
-    }
-    li[role="option"]:hover,
-    li[role="option"][aria-selected="true"],
-    div[role="option"]:hover,
-    div[role="option"][aria-selected="true"],
-    ul[data-baseweb="menu"] li:hover {
-        background-color: var(--accent-pink) !important;
-        color: #FFFFFF !important;
-    }
-    li[role="option"]:hover *,
-    li[role="option"][aria-selected="true"] *,
-    ul[data-baseweb="menu"] li:hover * {
-        color: #FFFFFF !important;
-    }
-
-    /* Botones + / - de number_input */
-    button[data-testid="stNumberInputStepDown"],
-    button[data-testid="stNumberInputStepUp"] {
-        background-color: var(--bg-btn-sec) !important;
-        color: #FFFFFF !important;
-        border-radius: 0px !important;
-    }
-    button[data-testid="stNumberInputStepDown"]:hover,
-    button[data-testid="stNumberInputStepUp"]:hover {
-        background-color: var(--bg-btn-sec-hover) !important;
-    }
-    button[data-testid="stNumberInputStepDown"] svg,
-    button[data-testid="stNumberInputStepUp"] svg {
-        fill: var(--accent-gold) !important;
-    }
-
-    /* Módulos expandibles */
-    div[data-testid="stExpander"] details,
-    details {
-        background-color: #0B0F26 !important;
-        border: 3px solid var(--accent-cyan) !important;
-        border-radius: 0px !important;
-        box-shadow: 4px 4px 0px var(--ink-dark) !important;
-    }
-    div[data-testid="stExpander"] summary,
-    details summary {
-        display: flex !important;
-        align-items: center !important;
-        gap: 10px !important;
-        background-color: #151C44 !important;
-        color: var(--accent-gold) !important;
-    }
-    div[data-testid="stExpander"] summary:hover,
-    details summary:hover {
-        background-color: #1F2A61 !important;
-        color: var(--accent-gold) !important;
-    }
-    details summary p,
-    details summary span:not([data-testid="stIconMaterial"]) {
-        color: var(--accent-gold) !important;
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.96rem !important;
-        font-weight: 700 !important;
-        letter-spacing: 0.04em !important;
-        text-transform: uppercase !important;
-        margin: 0 !important;
-    }
-    details summary svg {
-        fill: var(--accent-cyan) !important;
-        color: var(--accent-cyan) !important;
-    }
-
-    /* Cajas de alerta (success/info/warning/error) */
-    div[data-testid="stAlert"],
-    div[data-testid="stAlertContainer"] {
-        background-color: var(--bg-panel) !important;
-        border-radius: 0px !important;
-        color: var(--text-main) !important;
-    }
-    div[data-testid="stAlert"] {
-        border: 3px solid var(--accent-gold) !important;
-        box-shadow: inset 0 0 0 3px var(--ink-dark), 5px 5px 0px var(--ink-dark) !important;
-    }
-    div[data-testid="stAlert"] p,
-    div[data-testid="stAlert"] li,
-    div[data-testid="stAlert"] h1,
-    div[data-testid="stAlert"] h2,
-    div[data-testid="stAlert"] h3,
-    div[data-testid="stAlert"] h4,
-    div[data-testid="stAlert"] span:not([data-testid="stIconMaterial"]),
-    div[data-testid="stAlert"] code {
-        font-family: 'Chakra Petch', sans-serif !important;
-        font-size: 0.98rem !important;
-        line-height: 1.55 !important;
-        color: var(--text-main) !important;
-    }
-    div[data-testid="stAlert"] strong {
-        color: var(--accent-gold) !important;
-    }
-
-    /* Tablas st.table y borde exterior de st.dataframe */
-    div[data-testid="stDataFrame"],
-    div[data-testid="stTable"] {
-        background-color: var(--bg-panel) !important;
-        border: 2px solid var(--accent-cyan) !important;
-        color: var(--text-main) !important;
-    }
-    div[data-testid="stTable"] th {
-        background-color: #1B2354 !important;
-        color: var(--accent-gold) !important;
-    }
-    div[data-testid="stTable"] td {
-        color: var(--text-main) !important;
-        background-color: var(--bg-panel) !important;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-# ==========================================================
 # MODO LECTURA RÁPIDA / ALTO CONTRASTE (A+)
 # ==========================================================
 if st.session_state.get("modo_lectura_aplus", False):
@@ -2519,26 +1906,25 @@ def consultar_juego_en_vivo(termino_busqueda, mapa_nombres_bq=None, multiplicado
 
 
 def estilar_grafico(fig):
-    """Estila cada gráfico como un monitor CRT de 16 bits con texto siempre legible."""
-    font_fam = "Arial, sans-serif" if st.session_state.get("modo_lectura_aplus", False) else "Chakra Petch, sans-serif"
+    font_fam="Segoe UI, Arial, sans-serif"
     fig.update_layout(
         template="plotly_dark",
-        paper_bgcolor="#080B1A",
-        plot_bgcolor="#050714",
+        paper_bgcolor="#16162A",
+        plot_bgcolor="#16162A",
         font=dict(family=font_fam, color="#F5F7FF", size=13),
-        title_font=dict(family=font_fam, color="#FFD700", size=15),
-        hoverlabel=dict(bgcolor="#080B1A", font_size=13, font_color="#F5F7FF", bordercolor="#05D9E8"),
+        title_font=dict(family=font_fam, color="#F6F5FF", size=15),
+        hoverlabel=dict(bgcolor="#16162A", font_size=13, font_color="#F5F7FF", bordercolor="#8272AA"),
         margin=dict(l=16, r=16, t=42, b=16),
         xaxis=dict(
-            gridcolor="#1B2354",
-            linecolor="#05D9E8",
+            gridcolor="#36354B",
+            linecolor="#8272AA",
             zerolinecolor="#2E3B82",
             tickfont=dict(color="#F5F7FF", size=12),
             title=dict(font=dict(color="#C7D2FE", size=13)),
         ),
         yaxis=dict(
-            gridcolor="#1B2354",
-            linecolor="#05D9E8",
+            gridcolor="#36354B",
+            linecolor="#8272AA",
             zerolinecolor="#2E3B82",
             tickfont=dict(color="#F5F7FF", size=12),
             title=dict(font=dict(color="#C7D2FE", size=13)),
@@ -2548,9 +1934,9 @@ def estilar_grafico(fig):
             title=dict(font=dict(color="#C7D2FE")),
         ),
         legend=dict(
-            bgcolor="rgba(8,11,26,0.92)",
-            bordercolor="#05D9E8",
-            borderwidth=1,
+            bgcolor="rgba(22,22,42,0.92)",
+            bordercolor="#8272AA",
+            borderwidth=0,
             font=dict(color="#F5F7FF", size=12),
             orientation="h",
             yanchor="bottom",
@@ -7897,6 +7283,126 @@ def tabla61(datos,uid):
                            "revisiones.csv","text/csv",key="csv61_"+uid)
 
 
+def entero73(x):
+    return f"{x:,.0f}".replace(",",".") if st.session_state.get("locale")!="EN" else f"{x:,.0f}"
+
+
+def portada73(p):
+    with st.container(key="hero73"):
+        nombre=html.escape(p["nombre"])
+        tags="".join('<span>'+html.escape(t)+'</span>' for t in p["etiquetas"][:4])
+        if len(p["etiquetas"])>4:
+            tags+=f'<span>+{len(p["etiquetas"])-4}</span>'
+        if not tags:
+            tags="<span>"+tr("Sin etiquetas","No tags")+"</span>"
+        estado=tr("Proyecto activo","Active project")
+        st.html(f'<div class="ip73"><div class="kicker73">{estado}</div><div class="title73">{nombre}</div><div class="tags73">{tags}</div></div>')
+        st.button(tr("Abrir My Studio","Open My Studio"),key="open73",icon=":material/work:",type="primary",on_click=ir5,args=(5,0))
+
+
+def mini73(valores,color,barras=False):
+    if barras:
+        fraccion=min(1,max(0,valores[0]))
+        path="".join(f'<rect x="{j*7}" y="{29-2*j}" width="5" height="{6+2*j}" rx="1" opacity="{1 if j<round(fraccion*11) else .19}"/>' for j in range(11))
+    elif len(valores)>1:
+        mn=min(valores)
+        diferencia=max(valores)-mn
+        pts=" ".join(f"{78*k/(len(valores)-1):.1f},{30-24*(v-mn)/diferencia if diferencia else 18:.1f}" for k,v in enumerate(valores))
+        path=f'<polygon points="0,37 {pts} 78,37" opacity=".12"/><polyline fill="none" stroke="{color}" stroke-width="2.3" points="{pts}"/>'
+    else:
+        return "none"
+    svg=f'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="38" viewBox="0 0 80 38" fill="{color}">{path}</svg>'
+    return "url(data:image/svg+xml;base64,"+base64.b64encode(svg.encode()).decode()+")"
+
+
+def estado73(p,hoy):
+    fecha=date.fromisoformat(p["fecha"])
+    dias=(fecha-hoy).days
+    proporcion=p["wishlists"]/max(1,p["objetivo"])
+    serie=serie4(p)
+    semana=serie[serie.date>=hoy-timedelta(days=7)] if len(serie) else serie
+    delta=tr("Ver histórico","View history")
+    if len(semana)>=2:
+        cambio=int(semana.total.iloc[-1]-semana.total.iloc[0])
+        delta=("+" if cambio>=0 else "")+entero73(cambio)+tr(" en 7 días"," in 7 days")
+    gasto=p["v4"].get("gastado67")
+    datos=[
+        (tr("Presupuesto","Budget"),entero73(p["presupuesto"])+" €",tr("Coste previsto","Expected cost") if gasto is None else entero73(gasto)+tr(" € gastados"," € spent"),5,1,
+         mini73([gasto/p["presupuesto"]],"#b79aff",True) if gasto is not None and p["presupuesto"] else "none"),
+        ("Wishlists",entero73(p["wishlists"]),delta,5,3,mini73(serie.total.tail(30).tolist(),"#4de5c1")),
+        (tr("Objetivo","Target"),tr(f"{100*proporcion:.1f}".replace(".",","),f"{100*proporcion:.1f}")+" %",tr("de ","of ")+entero73(p["objetivo"])+" wishlists",5,3,mini73([proporcion],"#64caff",True)),
+        (tr("Días al estreno","Days to launch") if dias>=0 else tr("Desde el estreno","Since launch"),entero73(abs(dias)),fecha.strftime("%d / %m / %Y"),3,0,"none")]
+    with st.container(key="stats73"):
+        for k,(col,(titulo,cifra,pie,i,j,fondo)) in enumerate(zip(st.columns(4),datos)):
+            with col:
+                st.html(f"<style>.st-key-kpi73{k} button{{--mini73:{fondo}}}</style>")
+                st.button(titulo+"  "+chr(10)+"**"+cifra+"**  "+chr(10)+pie,key="kpi73"+str(k),on_click=ir5,args=(i,j),width="stretch")
+
+
+def semana73(p,hoy):
+    uid=p["v4"]["uid"]
+    filas=hoja55(p,hoy)
+    tareas=[r for r in filas if 0<=r["margen"]<7 or (r["margen"]<0 and not r["ok"])]
+    if not tareas:
+        tareas=[r for r in filas if not r["ok"]][:4]
+        titulo=tr("Próximos hitos","Upcoming milestones")
+    else:
+        titulo=tr("Esta semana","This week")
+    tareas=sorted(tareas,key=lambda r:(r["ok"],abs(r["margen"])))[:4]
+    hechos,total=preparacion55(p)
+    st.html(f'<div class="week73">{titulo}<span>{hechos} / {total} · {tr("Preparación","Readiness")}</span></div>')
+    if not tareas:
+        st.caption(tr("Checklist completada.","Checklist completed."))
+    for r in tareas:
+        k=next(i for i,(_,t) in enumerate(HITOS) if t==r["t"])
+        clave=f"week73_{uid}_{k}"
+        texto=tr(r["t"],r["en"])
+        plazo=tr("Pendiente","Overdue") if r["margen"]<0 else tr("Fecha prevista","Due")
+        st.checkbox(texto+"  "+chr(10)+f":gray[{plazo} · {r['fecha']:%d/%m/%Y}]",value=r["ok"],key=clave,
+                    on_change=marcar55,args=(uid,r["t"],clave),disabled=lectura66(p))
+    st.button(tr("Ver checklist","View checklist"),key="check73",on_click=ir5,args=(5,5))
+
+
+def comparativa73(p):
+    ids=set(map(str,p["rivales"]))
+    if not ids:
+        return
+    filas=df_cat[df_cat.app_id.astype(str).isin(ids)].drop_duplicates("app_id").copy()
+    if filas.empty:
+        return
+    filas=filas.drop(columns=["jugadores_steam","espectadores_twitch"],errors="ignore").merge(df_pulso_resumen,on="app_id",how="left")
+    campos=["nombre","precio_eur","porcentaje_positivas","jugadores_steam","espectadores_twitch"]
+    etiquetas=tr(["Juego","Precio (€)","Satisfacción (%)","Jugadores","Twitch"],["Game","Price (€)","Positive (%)","Players","Twitch"])
+    with st.container(border=True,key="vs73"):
+        st.markdown("#### "+tr("Comparación rápida","Quick comparison"))
+        st.dataframe(filas.reindex(columns=campos).rename(columns=dict(zip(campos,etiquetas))),hide_index=True,width="stretch")
+        st.caption(tr("Rivales guardados con datos en el catálogo.","Saved rivals with catalog data."))
+        st.button(tr("Abrir comparador","Open comparison"),key="compare73",on_click=ir5,args=(1,0))
+
+
+@st.dialog("My Studio")
+def proyectos73():
+    st.caption(tr("Cambiar de proyecto","Switch project"))
+    for i,p in enumerate(proyectos):
+        if st.button(p["nombre"],key="pick73_"+str(i),width="stretch",disabled=i==indice):
+            st.session_state["proximo"]=i
+            st.rerun()
+    if st.button(tr("Gestionar proyectos","Manage projects"),key="edit73",width="stretch"):
+        ir5(5,0)
+        st.rerun()
+
+
+def cabecera73():
+    with st.container(key="top73"):
+        buscar,modo,avisos,perfil=st.columns([5,4,1,1],vertical_alignment="center")
+        if buscar.button(tr("Buscar en IndiePulse","Search IndiePulse"),key="find5",shortcut="Ctrl+K",icon=":material/search:",width="stretch"):
+            buscar5()
+        modo.html('<div class="modo73">'+("Demo · "+tr("Datos simulados","Sample data") if DEMO else "INDIEPULSE · v7.3")+'</div>')
+        avisos.button(" ",icon=":material/notifications:",key="bell73",on_click=ir5,args=(11,0),help=tr("Alertas","Alerts"))
+        if perfil.button(f"P{indice+1}",key="perfil73",help=tr("Mis proyectos","Projects")):
+            proyectos73()
+
+
 def tablero4(p):
     v=p["v4"]
     hoy=date.today()
@@ -7907,12 +7413,15 @@ def tablero4(p):
     if v["rules"] and "Avisos" in v["panels"]:
         alertas+=avisos4(p)
 
+    portada73(p)
     if "Estado" in v["panels"]:
-        a1,b,c,d=st.columns(4)
-        a1.metric(tr("Presupuesto","Budget"),f"{p['presupuesto']:,.0f} €")
-        b.metric("Wishlists",f"{p['wishlists']:,}")
-        c.metric(tr("Días al estreno","Days to launch"),restante)
-        d.metric(tr("Objetivo","Target")+f" · {p['wishlists']/p['objetivo']:.1%}",f"{p['objetivo']:,}")
+        estado73(p,hoy)
+        graf,x=st.columns([1.5,1])
+        with graf.container(key="growth73"):
+            evolucion5(p)
+        with x.container(key="plan73"):
+            semana73(p,hoy)
+        comparativa73(p)
         resumen5=tr("Rivales","Rivals")+f" · {len(p['rivales'])}   /   "+tr("Por recuperar","Unrecovered")+f" · {max(0,p['presupuesto']-p['ingresos']):,.0f} €"
         semanal=ritmo4(p,7)
         st.caption(resumen5+"   /   "+tr("Caja en meses","Runway in months")+f" · {round(a,1) if a is not None else '—'}   /   "+tr("Wishlists por semana","Weekly wishlists")+f" · {round(semanal*7) if semanal is not None else '—'}")
@@ -7923,12 +7432,8 @@ def tablero4(p):
     if seguimientos and "Avisos" in v["panels"]:
         enlace5(st,7,1,"avisos66",tr(f"PR · Revisar seguimientos pendientes ({len(seguimientos)})",f"PR · Review due follow-ups ({len(seguimientos)})"))
     semana59(p,diagnostico,hoy)
-    graf,x=st.columns([1.3,1]) if {"Estado","Misiones"}<=set(v["panels"]) else (st,st)
-    if "Estado" in v["panels"]:
-        with graf.container(border=True):
-            evolucion5(p)
     if "Misiones" in v["panels"]:
-        with x.container(border=True):
+        with st.expander(tr("Misiones diarias","Daily missions"),expanded=avanzado5):
             st.markdown("#### "+tr("Misiones diarias","Daily missions"))
             opciones=[tr("Revisar wishlists","Check wishlists"),tr("Analizar un rival","Review a competitor"),tr("Revisar campaña","Review campaign")]+list(dict.fromkeys(v["custom"]))
             hoy_key=str(hoy)
@@ -8149,7 +7654,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"titulo concepto presupuesto equipo fecha crear juego importar", (5,8):"studio manager estudio cartera proyectos recursos calendario conjunto inversion prioridades roi capacidad equipo conflictos asignaciones portfolio",(5,2):"simulador empresarial contratacion retraso marketing publisher anticipo flujo caja escenarios personal runway studio simulator cash flow",(5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,0):"marketing manager campanas roi coste wishlist gasto rentabilidad atribucion",(7,1):"crm marketing manager contactos streamers directorio claves creadores influencers recordatorios seguimiento correo inventario steam",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
+    sinonimos={(1,1):"steam review intelligence opiniones reviews reseñas", (1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"game validation validar idea titulo concepto presupuesto equipo fecha crear juego importar", (5,8):"studio manager estudio cartera proyectos recursos calendario conjunto inversion prioridades roi capacidad equipo conflictos asignaciones portfolio",(5,2):"simulador empresarial contratacion retraso marketing publisher anticipo flujo caja escenarios personal runway studio simulator cash flow",(5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,0):"marketing manager campanas roi coste wishlist gasto rentabilidad atribucion",(7,1):"crm marketing manager contactos streamers directorio claves creadores influencers recordatorios seguimiento correo inventario steam",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
     opciones=list(dict.fromkeys(buscar60(q,sinonimos)))
     if not q:
         st.caption(tr("Fija tus herramientas en Inicio → Personalizar inicio. Busca también por AppID.",
@@ -8270,14 +7775,20 @@ def informes5(p):
         enlace5(st,1,4,"go_sim5")
 
 def evolucion5(p):
-    st.markdown("#### "+tr("Evolución de wishlists","Wishlist growth"))
-    dias=st.segmented_control(tr("Periodo","Window"),[7,30,90],default=30,format_func=lambda n:str(n)+tr(" días"," days"),label_visibility="collapsed",key="dias5") or 30
+    a,b=st.columns([2,1],vertical_alignment="center")
+    a.markdown("#### "+tr("Evolución de wishlists","Wishlist growth"))
+    dias=b.selectbox(tr("Periodo","Window"),[7,30,90],index=1,format_func=lambda n:str(n)+tr(" días"," days"),label_visibility="collapsed",key="periodo73")
     serie=serie4(p)
     if not serie.empty:
         serie=serie[serie.date>=date.today()-timedelta(days=dias)]
+    cambio=int(serie.total.iloc[-1]-serie.total.iloc[0]) if len(serie)>1 else None
+    cantidad=entero73(serie.total.iloc[-1] if len(serie) else p["wishlists"])
+    nota=(f"{cambio:+,} · {serie.date.iloc[0]:%d/%m} – {serie.date.iloc[-1]:%d/%m}" if cambio is not None else "")
+    color="#ff9b88" if cambio is not None and cambio<0 else "#51e6ba"
+    st.html(f'<div class="week73">{cantidad}<span style="color:{color}">{nota}</span></div>')
     if len(serie)<2:
         st.caption(tr("Registra las wishlists en dos fechas distintas o importa el histórico desde My Studio.","Save wishlists on two dates or import a series from My Studio."))
-        st.progress(min(1.,p["wishlists"]/p["objetivo"]),text=f"{p['wishlists']:,} / {p['objetivo']:,}")
+        st.progress(min(1.,p["wishlists"]/p["objetivo"]),text=entero73(p["wishlists"])+" / "+entero73(p["objetivo"]))
         enlace5(st,5,3,"serie5",tr("Histórico y conversión","History and conversion"))
         return
     import plotly.graph_objects as go
@@ -8290,11 +7801,14 @@ def evolucion5(p):
         curva=[base+(p["objetivo"]-base)*min(1,(d-inicio).days/plazo) for d in serie.date]
         fig.add_scatter(x=serie.date,y=curva,name=tr("Ritmo objetivo","Target pace"),line=dict(color="#FFD700",dash="dash"))
     fig=estilar_grafico(fig)
-    fig.update_layout(height=206,margin=dict(t=6,b=0,r=10,l=10),legend=dict(orientation="h",y=-.2))
+    fig.data[0].update(mode="lines",line=dict(color="#ab8aff",width=3),fillcolor="rgba(149,113,255,.2)")
+    fig.update_xaxes(showgrid=False)
+    fig.update_yaxes(gridcolor="#36354b",griddash="dot")
+    fig.update_layout(height=218,margin=dict(t=6,b=0,r=10,l=10),legend=dict(orientation="h",y=-.2))
     st.plotly_chart(fig,width="stretch",key="graf_wl5")
 def interfaz4():
     with st.sidebar:
-        st.markdown("### INDIEPULSE")
+        st.html('<div class="brand73"><div>INDIEPULSE<small>ARCADE</small></div></div>')
         atajos=accesos60(proyecto)
         if atajos:
             st.caption(tr("★ FIJADOS","★ PINNED"))
@@ -8302,12 +7816,15 @@ def interfaz4():
                 i,j=opciones60()[x]
                 enlace5(st,i,j,f"pin60_{k}_{x}",nombres5(i)[j])
         memoria=st.session_state.get("pestanas60",{})
-        for grupo,items in [("",[0,5]),(tr("INVESTIGACIÓN","RESEARCH"),[1,2,4,10]),(tr("LANZAMIENTO","LAUNCH"),[3,7,8]),(tr("ESTUDIO","STUDIO"),[6,9,11])]:
-            if grupo:
-                st.caption(grupo)
+        for grupo,items in [(tr("Espacio de trabajo","Workspace"),[0,5,6]),(tr("Mercado","Market"),[1,2,4,3]),(tr("Lanzamiento","Launch"),[7,8]),(tr("Biblioteca","Library"),[9,10,11])]:
+            st.html(f'<div class="group73">{grupo}</div>')
             for i in items:
                 enlace5(st,i,memoria.get(i,0),"side4"+str(i),titulo5(i),st.session_state.nav_modulo==MODULOS_NAV[i])
-        with st.expander(tr("Ajustes","Settings")):
+        with st.expander(tr("Ajustes","Settings"),icon=":material/tune:"):
+            st.toggle(tr("Avanzado","Advanced"),key="advanced5",help=tr("Abre detalles y filtros por defecto.","Expand details and filters by default."))
+            if st.button(tr("Modo guiado","Guided mode"),icon=":material/flag:",width="stretch"):
+                iniciar5()
+            st.caption(f"v7.3 · Steam + Twitch + BigQuery · {df_cat.app_id.nunique():,} / {df_pulso.app_id.nunique():,} · Sync {sync_txt}")
             style=st.selectbox("Tema / Theme",["Arcade","Studio Dark","Studio Light"],key="tema4")
             st.selectbox("Idioma / Language",["ES","EN"],key="locale")
             st.toggle("A+",key="modo_lectura_aplus",help="Modo lectura limpia sin scanlines ni fuentes pixel")
@@ -8327,38 +7844,14 @@ def interfaz4():
                 st.session_state.pop("cache_vivos_ok", None)
                 recargar4()
         st.caption("Supabase" if SB else "SQLite · local" if LOCAL_DB else tr("Sesión temporal · exporta en My Studio","Temporary session · export in My Studio"))
-    st.markdown("""<style>
-    section[data-testid="stSidebar"]{background:var(--bg-panel)!important;border-right:1px solid var(--accent-cyan)}
-    section[data-testid="stSidebar"] button{text-align:left!important;justify-content:flex-start!important}
-    section[data-testid="stSidebar"] [data-testid="stVerticalBlock"]{gap:.52rem!important}
-    .stApp [data-testid="stText"] *,.stApp [data-testid="stText"]{color:var(--text-main)!important}
-    .stApp [data-testid="stCaptionContainer"] p{color:var(--text-soft,#bcc6dd)!important}
-    .stApp [data-testid="stMetricLabel"] p{color:var(--text-main)!important}
-    .stApp :is([data-testid="stSelectbox"],[data-testid="stMultiSelect"],[data-testid="stNumberInput"],[data-testid="stTextInput"],[data-testid="stDateInput"],[data-testid="stTextArea"]) :is([role="group"],div:has(>input:not([type="hidden"])),div:has(>textarea)){
-       background:var(--bg-panel)!important;color:var(--text-main)!important;box-shadow:inset 0 0 0 1px var(--accent-cyan)!important;border-radius:4px!important}
-    .stApp [role="group"] svg{color:var(--text-main)!important}
-    .stApp [data-testid="stMetricDelta"]{background:var(--bg-panel)!important}
-    .stApp [data-testid="stMetricDelta"] *{color:var(--accent-cyan)!important}
-    [role="listbox"],[role="option"],[role="option"] *{background-color:#141c39!important;color:#fff!important}
-    [role="option"]:hover,[role="option"]:hover *,[role="option"][aria-selected="true"]{background-color:#205e71!important}
-    .stApp [data-testid="stRadioGroup"]>div{flex:1 0 auto!important}
-    .stApp [data-testid="stRadioOption"]{display:flex!important;align-items:center!important;justify-content:center!important;border:1px solid var(--accent-cyan);padding:8px 10px!important;background:var(--bg-panel);width:100%}
-    .stApp [data-testid="stRadioOption"] p{font-size:.86rem!important;font-weight:700!important}
-    .stApp [data-testid="stRadioOption"]>span:first-child{position:absolute;opacity:0}
-    .stApp [data-testid="stRadioOption"]:has(input:checked){background:#00536a!important;border-color:#00efff!important}
-    .stApp [data-testid="stRadioOption"]:has(input:checked) p{color:white!important}
-    .stApp [data-testid="stRadioOption"]:focus-within{outline:2px solid #ffc300}
-    @media(max-width:720px){.stApp [data-testid="stRadioGroup"]>div{flex:1 1 43%!important}.stApp [data-testid="stRadioOption"] p{font-size:.74rem!important}}
-    .ip-cover{transition:transform .18s ease, box-shadow .18s ease}
-    .ip-cover:hover{transform:translateY(-3px);box-shadow:0 6px 15px #05d9e844}
-    .st-key-mesgrid [data-testid="stHorizontalBlock"]{flex-wrap:nowrap!important;gap:.22rem!important}
-    .st-key-mesgrid [data-testid="stColumn"]{min-width:0!important;width:14%!important;flex:1 1 0%!important}
-    .st-key-mesgrid [data-testid="stButton"] button{min-height:3.3rem!important;padding:3px!important}
-    .st-key-mesgrid [data-testid="stButton"] button p{font-size:.78rem!important;white-space:normal!important}
-    [data-testid="stSpinner"]{border-left:6px solid var(--accent-cyan);padding-left:12px}
-    @media(max-width:720px){.crt-marquee{padding:10px!important}.crt-sub,.crt-insert-coin{display:none!important}
-    .st-key-mesgrid [data-testid="stButton"] button p{font-size:.66rem!important}}
-    </style>""",unsafe_allow_html=True)
+    if style=="Studio Light":
+        st.html("""<style>.stApp,.stApp [data-testid=stSidebar]{--edge:#c9d2dc!important;--bg-main:#f4f6fb!important;--bg-panel:#fff!important;--bg-card:#edf0fa!important;--text-main:#17223c!important;--text-soft:#425471!important;--accent-cyan:#5634ad!important}
+        .stApp [data-testid=stSidebar]{background:#e8ecf7!important;color:#17223c!important}
+        .stApp .brand73,.stApp .brand73 small,.stApp .group73{color:#362266!important}
+        .stApp [data-testid=stSidebar] [class*=st-key-side4] button[kind=secondary]{color:#2c3457!important}
+        .stApp [data-testid=stSidebar] [class*=st-key-side4] button[kind=secondary]:hover{background:#dce1f0!important}
+        .stApp .st-key-perfil73 button p,.stApp [data-testid=stSidebar] [class*=st-key-side4] button[kind=primary] p{color:white!important}
+        .stApp .st-key-hero73 button p{color:#20172e!important}</style>""")
     if style!="Arcade":
         light=style=="Studio Light"
         skin="""<style>
@@ -8621,29 +8114,6 @@ df_pulso_resumen = (
 ultima_pulso = pd.to_datetime(df_pulso["fecha_hora"],errors="coerce",utc=True).max() if not df_pulso.empty else None
 sync_txt = ultima_pulso.strftime("%d/%m %H:%M UTC") if pd.notnull(ultima_pulso) else "N/D"
 
-st.markdown(
-    f"""
-    <div class="crt-marquee">
-        <div class="crt-status-bar">
-            <span><span class="pixel-coin"></span>{"DEMO · DATOS SIMULADOS" if DEMO else "1UP // STEAM + TWITCH + BIGQUERY"}</span>
-            <span>ROM: {df_cat['app_id'].nunique():,} · LIVE: {df_pulso['app_id'].nunique():,} · SYNC: {sync_txt}</span>
-        </div>
-        <div class="crt-title-row">
-            <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 7.2</div>
-        </div>
-
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-st.markdown("""<style>
-@media(max-width:740px){.crt-title{font-size:20px!important}.crt-status-bar{flex-wrap:wrap}
-div[role="radiogroup"]{gap:5px!important}div[role="radiogroup"]>label{padding:8px!important;flex:1 1 43%!important}
-.block-container{padding-left:12px!important;padding-right:12px!important}div[data-testid="stMetricValue"]{font-size:1.15rem!important}}
-</style>""",unsafe_allow_html=True)
-
 proyectos=st.session_state.setdefault("proyectos",[nuevo("Mi juego")])
 # Streamlit conserva la lista anterior durante una actualización en caliente.
 # Migrar cada proyecto antes de que cualquier pantalla lo lea o lo exporte.
@@ -8652,13 +8122,18 @@ for proyecto_en_sesion in proyectos:
 nombres={int(k):str(v) for k,v in zip(df_cat.app_id,df_cat.nombre) if pd.notna(v)}
 if "proximo" in st.session_state:
     st.session_state["proyecto_id"]=st.session_state.pop("proximo")
-a,b,c,d=st.columns([2.4,2.4,1.35,1.65],vertical_alignment="bottom")
+barra73=st.container()
+with st.container(key="head73"):
+    cab73,a=st.columns([4,1],vertical_alignment="center")
+    cab73.subheader(titulo5(MODULOS_NAV.index(st.session_state.nav_modulo)))
 if st.session_state.get("proyecto_id",0) not in range(len(proyectos)):
     st.session_state["proyecto_id"]=0
-indice=a.selectbox("MY STUDIO",range(len(proyectos)),format_func=lambda i:f"{i+1} · {proyectos[i]['nombre']}",key="proyecto_id")
+indice=a.selectbox("MY STUDIO",range(len(proyectos)),format_func=lambda i:proyectos[i]["nombre"],key="proyecto_id",label_visibility="collapsed")
 proyecto=proyectos[indice]
 proyecto["etiquetas"]=normal41(proyecto["etiquetas"])
 todas_etiquetas_global=sorted(set(todas_etiquetas_global).union(proyecto["etiquetas"]))
+with barra73:
+    cabecera73()
 interfaz4()
 if st.session_state.get("roles4",{}).get(proyecto["v4"]["uid"])=="read":
     st.info("Solo lectura · puedes explorar una copia temporal. Los cambios no se guardan en la nube.")
@@ -8669,46 +8144,7 @@ if st.session_state.get("anterior")!=(indice,proyecto["v4"]["uid"]):
         if str(key).startswith(("accion4","simulador4","audit4","opciones6_","pregunta6_","fuentes6_","consulta6_","dias6_","ia6_","hist70_","interno70_","task_","contactos_","nichos_tags","sim_","mix_","FormSubmitter:proyecto_")):
             st.session_state.pop(key,None)
     st.session_state["anterior"]=(indice,proyecto["v4"]["uid"])
-if b.button(tr("Buscar · Ctrl+K","Search · Ctrl+K"),key="find5",shortcut="Ctrl+K",icon=":material/search:",width="stretch"):
-    buscar5()
-avanzado5=c.toggle(tr("Avanzado","Advanced"),key="advanced5",help=tr("Abre detalles y filtros por defecto.","Expand details and filters by default."))
-if d.button(tr("Modo guiado","Guided mode"),icon=":material/flag:",width="stretch"):
-    iniciar5()
-st.markdown("""<style>
-section[data-testid="stSidebar"] [data-testid="stVerticalBlock"]{gap:.22rem!important}
-section[data-testid="stSidebar"] [class*="st-key-side4"] div[data-testid="stButton"] > button[kind]{justify-content:flex-start!important;min-height:34px!important;padding:5px 12px!important;box-shadow:none!important;border-width:0 0 0 2px!important}
-section[data-testid="stSidebar"] [class*="st-key-side4"] div[data-testid="stButton"] > button[kind][kind=secondary]{background:transparent!important;border-color:transparent!important}
-section[data-testid="stSidebar"] [class*="st-key-side4"] div[data-testid="stButton"] > button[kind]:hover{border-left-color:var(--accent-cyan)!important;background:#16cfea30!important}
-section[data-testid="stSidebar"] [data-testid=stCaptionContainer]{margin-top:.32rem;letter-spacing:1px}
-section[data-testid="stSidebar"] [data-testid=stSidebarUserContent]{padding-top:0!important}
-section[data-testid="stSidebar"] [class*=st-key-side4] button p{font:700 16px "Chakra Petch",sans-serif!important;letter-spacing:0!important}
-[data-testid="stMain"] [data-testid="stVerticalBlock"]{gap:.65rem}
-[data-testid="stMain"] [data-testid="stMetric"]{padding:10px 12px!important}
-[data-testid="stMain"] [data-testid="stMetricLabel"] p,[data-testid="stMetricDelta"] div{white-space:normal!important}
-.crt-marquee{padding:12px 20px!important;margin-bottom:4px!important}
-.crt-title{font-size:clamp(16px,2.1vw,30px)!important}
-[data-testid="stMain"] .block-container{padding-top:3rem!important;padding-bottom:3rem!important}
-[data-testid="stTabs"] [role=tablist]{gap:12px;flex-wrap:wrap;height:auto}
-[data-testid="stTabs"] [role=tab]{padding:6px 8px;height:auto}
-[data-testid="stTabs"] [role=tab][aria-selected=true]{color:var(--accent-cyan)!important;border-bottom:2px solid currentColor}
-[data-baseweb=tab-highlight]{display:none}
-@media(max-width:740px){
-[data-testid="stTabs"] [role=tablist]{gap:4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
-[data-testid="stTabs"] [role=tab]{flex-shrink:0;min-height:44px}
-[data-testid="stMain"] button p{white-space:normal;overflow-wrap:anywhere}
-[data-testid="stMain"] .stText{white-space:pre-wrap;overflow-wrap:anywhere}
-.crt-title-row{flex-wrap:wrap}}
-[data-testid="stMain"] :is(button,a,input,textarea):focus-visible{outline:3px solid #ffe12b!important;outline-offset:3px}
-[data-testid="stMain"] [data-testid="stCaptionContainer"] p{color:var(--text-soft,#b4bfdb)}
-@media(max-width:720px){
-[data-testid="stMain"] .block-container{padding-inline:1rem!important}
-[data-testid="stMain"] :is(.stButton,.stDownloadButton,.stLinkButton) :is(button,a){width:100%;height:auto!important;min-height:44px;padding:.55rem .65rem}
-[data-testid="stMain"] :is(.stButton,.stDownloadButton,.stLinkButton) p{white-space:normal!important;overflow-wrap:anywhere;line-height:1.35}
-[data-testid="stMain"] [role="tablist"]{overflow-x:auto;gap:.45rem;scroll-padding-inline:1rem}
-[data-testid="stMain"] [role="tab"]{min-height:44px;flex-shrink:0}
-[data-testid="stMain"] :is(h1,h2,h3){overflow-wrap:anywhere}
-}
-</style>""",unsafe_allow_html=True)
+avanzado5=st.session_state.get("advanced5",False)
 with st.sidebar:
     if not DEMO:
         ultima_catalogo=pd.to_datetime(df_cat.ultima_actualizacion,utc=True,errors="coerce").max()
@@ -8769,7 +8205,7 @@ if seccion==MODULOS_NAV[1]:
 
 # ==========================================================
 # El menú y el encabezado usan la misma etiqueta traducida.
-st.subheader(titulo5(MODULOS_NAV.index(seccion)))
+
 # ==========================================================
 if seccion==MODULOS_NAV[9]:
     informes5(proyecto)
@@ -8790,6 +8226,8 @@ elif seccion==MODULOS_NAV[11]:
         alertas4(proyecto)
 elif seccion=="START":
     inicio5=tabs5(0)
+    if inicio5[0].open and "Mercado" in proyecto["v4"]["panels"]:
+        st.html("<style>[class*='st-key-tabs5_0_'] > div > [role=tablist]{display:none}</style>")
     with inicio5[0]:
         if inicio5[0].open:
             tablero4(proyecto)
