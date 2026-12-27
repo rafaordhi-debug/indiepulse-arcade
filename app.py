@@ -1,4 +1,4 @@
-# INDIEPULSE V7.1. streamlit run app.py | python app.py --sync
+# INDIEPULSE V7.2. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -2196,8 +2196,10 @@ class ErrorResenas(Exception):
 
 
 @st.cache_data(ttl=1200,max_entries=256,show_spinner=False)
-def pagina_resenas(aid,idioma):
+def pagina_resenas(aid,idioma,inicio=None,fin=None):
     params=dict(appid=int(aid),filter=1,languages=[idioma],review_type=0,purchase_type=1,num_per_page=100)
+    if inicio is not None and fin is not None:
+        params.update(date_range_start=inicio,date_range_end=fin)
     for intento in range(2):
         try:
             r=requests.get("https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/",
@@ -2229,9 +2231,14 @@ def pagina_resenas(aid,idioma):
         if not isinstance(resumen,dict) or not isinstance(items,list):
             raise ErrorResenas("Formato de reseñas inesperado.")
         filas=[]
+        vistos=set()
         for row in items:
             if not isinstance(row,dict) or type(row.get("voted_up")) is not bool:
                 continue
+            identificador=str(row.get("recommendationid") or "")
+            if identificador and identificador in vistos:
+                continue
+            if identificador: vistos.add(identificador)
             texto=row.get("review")
             ts=row.get("timestamp_created")
             filas.append((row["voted_up"],texto.strip()[:420] if isinstance(texto,str) else "",ts if type(ts)==int else 0))
@@ -3035,7 +3042,7 @@ def construir_informe_html_arcade(titulo_proyecto, kpis_dict, recomendaciones_tx
   <div class="header">
     <div class="brand">INDIEPULSE ARCADE // INFORME DE LANZAMIENTO B2B</div>
     <h1>{html.escape(titulo_proyecto)}</h1>
-    <div class="meta">Generado el {fecha_str} · https://indiepulse-arcade-bc7vkf5xnz9w98hpaagj5d.streamlit.app/</div>
+    <div class="meta">Generado el {fecha_str} · https://indiepulse-arcade.streamlit.app/</div>
   </div>
   <div class="grid">{kpis_html}</div>
   <h3>Diagnóstico estratégico IA</h3>
@@ -3137,8 +3144,240 @@ def muestra_reviews(aid,idioma):
     return [(voto,texto) for voto,texto,_ in filas if texto]
 
 
+def temas72():
+    return {
+        "Rendimiento":(r"fps|lag|crash\w*|stutter\w*|bug[s]?|rendimiento|optimi\w*|performance|tirones|cuelgues","Medir tirones y cierres en un equipo de gama baja."),
+        "Cooperativo":(r"coop|co[- ]op|multijugador|multiplayer|cooperativ\w*|matchmaking|lobbies","Probar invitaciones y reconexión con dos jugadores."),
+        "Controles":(r"controller[s]?|gamepad|mandos?|controles|controls|keybind\w*|teclas","Probar reasignación de teclas y navegación con mando."),
+        "Interfaz":(r"ui|hud|interfaz|interface|men[uú]s?|font|fuente","Observar si un jugador nuevo entiende el menú sin ayuda."),
+        "Accesibilidad":(r"accesib\w*|accessib\w*|colorblind|subt[ií]tulos|subtitles|daltonismo","Probar subtítulos ajustables y señales sin depender del color."),
+        "Idiomas":(r"translation|locali[sz]\w*|idiomas?|español|spanish|traducci[oó]n","Traducir el tutorial y comprobar su comprensión con hablantes nativos."),
+        "Guardado":(r"autosaves?|save[s]?|saving|guardad\w*|partida perdida|checkpoints?","Verificar el guardado al cerrar y recuperar una partida interrumpida."),
+        "Contenido":(r"content|contenido|endgame|repetitiv\w*|levels?|niveles|maps?|mapas|campaign|campaña","Probar una segunda partida con un objetivo distinto."),
+        "Dificultad":(r"dificultad|dif[ií]cil|unfair|difficulty|too hard|balance|desbalance\w*","Medir en qué encuentro se atascan los jugadores nuevos."),
+        "Combate":(r"combat|combate|weapons?|armas?|enemies|enemigos|bosses|jefes","Probar la claridad del combate y las señales de ataque."),
+        "Exploración":(r"explor\w*|puzzles?|puzles?|secrets?|secretos","Comparar dos recorridos y medir descubrimientos sin guía."),
+        "Progresión":(r"progresi[oó]n|progression|grind\w*|upgrades?|mejoras|unlocks?|desbloque\w*","Acortar el primer desbloqueo y medir si aumenta la segunda sesión."),
+        "Mecánicas":(r"gameplay|jugabilidad|mechanics|mec[aá]nicas|crafting|crafteo|construcci[oó]n","Mostrar el bucle principal en la demo y medir si se repite voluntariamente."),
+        "Sonido":(r"audio|music|m[uú]sica|soundtrack|sonido","Probar la mezcla de efectos y música durante una partida."),
+        "Mods":(r"mods?|modding|workshop","Validar qué contenido quieren personalizar antes de crear herramientas."),
+        "Precio":(r"price|expensive|overpriced|precio|car[oa]|coste|worth|dinero|money|euros","Contrastar el PVP con la duración y el contenido de tres rivales.")
+    }
+
+
+def leer72(aid,idioma,inicio,fin,demo):
+    if demo:
+        textos=[
+            ("Please add controller support. I quit because of crashes.","Por favor añadid soporte de mando. Dejé de jugar por los cuelgues."),
+            ("Great combat and co-op.","Excelente combate y cooperativo."),
+            ("Too expensive for the content.","Demasiado caro para el contenido."),
+            ("I wish there were more maps.","Ojalá hubiera más mapas."),
+            ("Love the music.","Me encanta la música."),
+            ("The controls are great.","Los controles son excelentes.")]
+        return [(i%6 in (1,4,5) or (i%6==3 and (inicio//86400+aid)%3==0),
+                 textos[i%6][int(idioma=="spanish")],fin-i*1800) for i in range(18)]
+    return pagina_resenas(aid,idioma,inicio,fin)[1]
+
+
+def recoger72(juegos,idioma,dias,hoy,demo):
+    from datetime import datetime,timezone,timedelta
+    fin=int(datetime.combine(hoy,datetime.min.time(),tzinfo=timezone.utc).timestamp())
+    intervalos=[(fin-(i+1)*dias*86400,fin-i*dias*86400-1) for i in (0,1)]
+    series={}
+    errores=[]
+    limite=False
+    for aid,nombre in juegos:
+        grupos=[]
+        for i,(desde,hasta) in enumerate(intervalos):
+            if limite:
+                grupos.append(None)
+                continue
+            try:
+                datos=leer72(aid,idioma,desde,hasta,demo)
+                validos=[(v,t,ts) for v,t,ts in datos if desde<=ts<=hasta and t.strip()]
+                grupos.append(validos)
+                if len(validos)<len(datos):
+                    errores.append(f"{nombre} · {len(datos)-len(validos)} filas sin texto o fuera del periodo.")
+            except Exception as exc:
+                grupos.append(None)
+                msg=diagnostico_resenas(exc)
+                errores.append(f"{nombre} · {'actual' if i==0 else 'anterior'} · {msg}")
+                limite="429" in msg
+        series[aid]=(nombre,grupos)
+    if limite:
+        errores.append("Se han detenido las consultas restantes por el límite de Steam.")
+    rangos=[f"{hoy-timedelta(days=(i+1)*dias)} a {hoy-timedelta(days=i*dias+1)}" for i in (0,1)]
+    return series,errores,rangos
+
+
+def clasificar72(texto,patrones):
+    import re
+    pet=r"\b(please|wish|needs?|missing|lack[s]?|would like|should (?:have|add)|add|bring back|falta[n]?|ojal[aá]|deber[ií]an?|a[nñ]ad\w*|necesit\w*|quiero|gustar[ií]a|por favor|echo de menos)\b"
+    elogio=r"\b(love\w*|great|excellent|amazing|fantastic|fun|awesome|best|good|excelente[s]?|encanta\w*|genial\w*|buen[oa]s?|divertid\w*|incre[ií]ble\w*|perfect\w*)\b"
+    problema=r"\b(bad|broken|terrible|poor|awful|crash\w*|bugs?|lag|unfair|too hard|overpriced|expensive|not worth|mal[oa]?s?|p[eé]sim\w*|cuelgues|tirones|fall\w*|no funciona|car[oa]|repetitiv\w*|confus\w*)\b"
+    abandono=r"\b(i quit|stopped playing|gave up|uninstalled|refunded|dej[eé] de jugar|abandon[eé]|desinstal[eé]|ped[ií] (?:el )?reembolso)\b"
+    salida={}
+    for frase in re.split(r"[.!?;\n]+|\b(?:but|pero|although|aunque)\b",texto.casefold()):
+        pide=bool(re.search(pet,frase)) and not re.search(r"\b(?:do not|don't|doesn't|no|never) (?:need\w*|add|falta|necesit\w*|quiero|a[nñ]ad\w*)",frase)
+        bueno=bool(re.search(elogio,frase)) and not re.search(r"\b(?:not|no|isn't|never)\b",frase)
+        malo=bool(re.search(problema,frase)) and not re.search(r"\b(?:no|without|sin) (?:bugs?|crashes|lag|tirones|cuelgues|es caro)\b",frase)
+        sale=bool(re.search(abandono,frase)) and not re.search(r"\b(?:no|never|not|haven't) (?:dejé|abandoné|stopped|uninstalled|refunded)",frase)
+        for tema,patron in patrones.items():
+            if not patron.search(frase):
+                continue
+            marcas=salida.setdefault(tema,set())
+            if pide: marcas.add("Petición")
+            if bueno and not malo and not pide: marcas.add("Elogio")
+            if malo: marcas.add("Problema")
+            if sale: marcas.add("Abandono")
+    return salida
+
+
+def analizar72(series):
+    import re
+    from datetime import datetime,timezone
+    temas=temas72()
+    patrones={k:re.compile(r"\b(?:"+v[0]+r")\b") for k,v in temas.items()}
+    resumen,pruebas,prioridades=[],[],[]
+    cubiertos=0
+    for aid,(nombre,(ahora,antes)) in series.items():
+        def pct(g):
+            return 100*sum(v for v,_,_ in g)/len(g) if g else None
+        def formato(g):
+            return "Error o límite" if g is None else (f"{pct(g):.1f}% · n={len(g)}" if g else "Sin textos")
+        delta=pct(ahora)-pct(antes) if min(len(ahora or []),len(antes or []))>=10 else None
+        resumen.append({"Juego":nombre,"Actual":formato(ahora),"Anterior":formato(antes),
+                        "Cambio":f"{delta:+.1f} pp" if delta is not None else "N/D"})
+        if ahora: cubiertos+=1
+        for periodo,g in zip(["Actual","Anterior"],[ahora,antes]):
+            for i,(voto,t,ts) in enumerate(g or [],1):
+                for tema,marcas in clasificar72(t,patrones).items():
+                    pruebas.append(dict(Ref=f"{aid}-{periodo[0:2]}-{i}",Juego=nombre,Tema=tema,Periodo=periodo,
+                        Fecha=str(datetime.fromtimestamp(ts,timezone.utc).date()),Voto="+" if voto else "−",
+                        Señales=" · ".join(sorted(marcas)) or "Mención",Extracto=t,AppID=aid))
+    actuales=[x for x in pruebas if x["Periodo"]=="Actual"]
+    for tema,(_,accion) in temas.items():
+        grupo=[x for x in actuales if x["Tema"]==tema]
+        if not grupo: continue
+        def cuenta(m):
+            return sum(m in x["Señales"] for x in grupo)
+        negativas=sum(x["Voto"]=="−" for x in grupo)
+        senales=[x for x in grupo if any(m in x["Señales"] for m in ("Problema","Petición","Abandono"))]
+        afectados={x["AppID"] for x in senales}
+        alcance=len(afectados)
+        desglose=" · ".join(f"{nombre} ({sum(x['AppID']==aid for x in senales)}/{len(g[0])})"
+                              for aid,(nombre,g) in series.items() if aid in afectados)
+        total=len(senales)
+        nivel="Alta" if total>=5 and alcance>=2 else "Media" if total>=3 else "Explorar" if total else "Conservar" if cuenta("Elogio") else "Revisar"
+        prioridades.append(dict(Tema=tema,Prioridad=nivel,Juegos=alcance,Señales=total,Peticiones=cuenta("Petición"),
+            Problemas=cuenta("Problema"),Abandonos=cuenta("Abandono"),Elogios=cuenta("Elogio"),Menciones=len(grupo),
+            Negativas=negativas,Prueba=accion,Referentes=desglose))
+    prioridades.sort(key=lambda x:(-x["Juegos"],-x["Señales"],-x["Elogios"],x["Tema"]))
+    return resumen,pruebas,prioridades,cubiertos
+
+
+def informe72(p,datos,idioma,demo):
+    series,errores,rangos=datos
+    resumen,pruebas,ranking,cubiertos=analizar72(series)
+    lineas=["Steam Review Intelligence · "+p["nombre"],("DEMO · datos simulados" if demo else "Steam · muestra de reseñas"),
+            f"{idioma} · UTC · actual {rangos[0]} · anterior {rangos[1]}",
+            f"{cubiertos}/{len(series)} juegos con texto actual. Hasta 100 reseñas por juego y periodo, primeros 420 caracteres.",
+            "Voto positivo de la muestra. Cambio en puntos porcentuales con al menos 10 textos por periodo."]
+    for (aid,_),r in zip(series.items(),resumen):
+        lineas.append(f"{r['Juego']} · AppID {aid} · {r['Actual']} vs {r['Anterior']} · {r['Cambio']}")
+    lineas+=errores+["Coincidencias léxicas ES/EN. Revisar contexto. Las categorías pueden solaparse. Abandono declarado junto al tema, sin causalidad demostrada."]
+    for r in ranking:
+        lineas.append(f"{r['Tema']} · {r['Prioridad']} · {r['Señales']} señales en {r['Juegos']} juegos · {r['Peticiones']} peticiones · {r['Problemas']} problemas · {r['Abandonos']} abandonos · {r['Elogios']} elogios · {r['Menciones']} menciones")
+        if r["Señales"]:
+            lineas.append("Señales por muestra · "+r["Referentes"])
+            lineas.append("Prueba propuesta · "+r["Prueba"])
+    return "\n".join(lineas),resumen,pruebas,ranking,cubiertos
+
+
+def panel72(p,juegos):
+    from datetime import datetime,timezone
+    import pandas as pd
+    uid="rev72_"+p["v4"]["uid"]
+    hoy=datetime.now(timezone.utc).date()
+    ids=tuple(dict((int(r["app_id"]),r["nombre"]) for r in juegos).items())[:3]
+    st.markdown("#### STEAM REVIEW INTELLIGENCE")
+    st.caption(" · ".join(n for _,n in ids))
+    a,b=st.columns(2)
+    idioma=a.selectbox(tr("Idioma","Language"),["spanish","english","all"],index=1,
+        format_func=lambda k:{"spanish":"Español","english":"English","all":"Todos / All"}[k],key=uid+"lang")
+    dias=b.selectbox(tr("Días por periodo","Days per period"),[7,30,90],index=1,key=uid+"days")
+    st.caption("Dos periodos consecutivos de días completos UTC. Hasta 100 reseñas recientes por periodo y juego. Detección de temas en español e inglés.")
+    firma=(ids,idioma,dias,hoy,DEMO,p["v4"]["uid"])
+    if st.button(tr("Analizar reseñas de VS","Analyze VS reviews"),type="primary",key=uid+"load"):
+        with st.spinner("Leyendo reseñas…"):
+            datos=recoger72(ids,idioma,dias,hoy,DEMO)
+            st.session_state["muestra72"]=(firma,datos)
+    anterior,datos=st.session_state.get("muestra72",(None,None))
+    if firma!=anterior:
+        return
+    if DEMO: st.warning("DEMO · Ejemplos simulados, sin conexión con Steam.")
+    series,errores,rangos=datos
+    for msg in errores:
+        st.warning(msg)
+    informe,resumen,pruebas,ranking,cubiertos=informe72(p,datos,idioma,DEMO)
+    st.caption(f"Actual {rangos[0]} · Anterior {rangos[1]} · {cubiertos}/{len(ids)} juegos con texto actual")
+    st.dataframe(pd.DataFrame(resumen),width="stretch",hide_index=True)
+    st.caption("Porcentaje de votos positivos en textos válidos. Cambio en puntos porcentuales si ambos periodos tienen 10 o más textos. N/D indica cobertura insuficiente.")
+    if not cubiertos:
+        st.info("Sin textos actuales para priorizar. Prueba otro idioma o amplía el periodo. Si aparece HTTP 429, espera antes de repetir.")
+        if not pruebas: return
+    if ranking:
+        principal=ranking[0]
+        if principal["Señales"]:
+            st.markdown("**Primera prueba · "+principal["Tema"]+"**")
+            st.write(principal["Prueba"])
+            st.caption(f"{principal['Señales']} reseñas con señales en {principal['Juegos']} de {cubiertos} juegos. Comprueba los extractos antes de decidir.")
+        else:
+            st.info("No se detectaron peticiones, problemas o abandonos vinculados a los temas. Revisa las menciones y los elogios.")
+        tabla=pd.DataFrame(ranking)
+        st.dataframe(tabla.drop(columns=["Prueba","Referentes"]),width="stretch",hide_index=True)
+        positivos=sorted((r for r in ranking if r["Elogios"]),key=lambda r:-r["Elogios"])
+        if positivos and principal["Señales"] and principal["Juegos"]>=2:
+            fortaleza=next((x for x in positivos if x["Tema"]!=principal["Tema"]),None)
+            if fortaleza:
+                st.info(f"Hipótesis de diferenciación para {p['nombre']} · Conserva lo que gusta de {fortaleza['Tema'].lower()} ({fortaleza['Elogios']} elogios) y prueba una mejora en {principal['Tema'].lower()}. Compara ambas versiones con jugadores antes de ampliar el alcance.")
+        if positivos:
+            st.caption("Elogios frecuentes · "+" · ".join(f"{r['Tema']} ({r['Elogios']})" for r in positivos[:3]))
+        with st.expander("Prioridades y pruebas para "+p["nombre"]):
+            for r in ranking:
+                if r["Señales"]:
+                    st.write(f"**{r['Tema']} · {r['Prioridad']}** — {r['Prueba']}")
+                    st.caption(r["Referentes"])
+            st.caption("Orden por juegos afectados y luego por reseñas con señales. Alta requiere 5 reseñas y 2 juegos, media requiere 3 reseñas. Es una heurística para orientar pruebas.")
+            st.download_button("Descargar prioridades CSV",csv66(tabla),"prioridades.csv","text/csv",key=uid+"csv")
+    elif cubiertos:
+        st.info("Hay reseñas, pero no se identificaron temas en los textos actuales.")
+    if pruebas:
+        with st.expander("Ver extractos y contrastar señales"):
+            df=pd.DataFrame(pruebas)
+            a,b,c=st.columns(3)
+            tema=a.selectbox("Tema",["Todos"]+sorted(df.Tema.unique()),key=uid+"tema")
+            juego=b.selectbox("Juego",["Todos"]+list(df.Juego.unique()),key=uid+"juego")
+            senal=c.selectbox("Señal",["Todas","Petición","Problema","Abandono","Elogio","Mención"],key=uid+"senal")
+            if tema!="Todos": df=df[df.Tema==tema]
+            if juego!="Todos": df=df[df.Juego==juego]
+            if senal!="Todas": df=df[df.Señales.str.contains(senal,regex=False)]
+            st.dataframe(df.drop(columns="AppID"),width="stretch",hide_index=True)
+            if not df.empty:
+                ref=st.selectbox("Leer extracto",list(df.Ref.unique()),key=uid+"ref")
+                st.text(df[df.Ref==ref].iloc[0].Extracto)
+            st.caption("Cada reseña cuenta una vez por tema. Se muestran ambos periodos. No se incluyen perfiles de Steam.")
+    st.caption("Se analizan hasta 420 caracteres. Los patrones pueden confundir ironía y negaciones. Un voto negativo puede incluir elogios. La coincidencia con abandono no demuestra la causa.")
+    a,b=st.columns(2)
+    a.download_button(tr("Descargar informe","Download report"),informe,"steam_reviews.txt","text/plain",key=uid+"txt")
+    bloqueado=lectura66(p) or informe in p["informes"] or not cubiertos
+    if b.button(tr("Guardar en Informes","Save to Reports"),disabled=bloqueado,key=uid+"save") and not bloqueado:
+        p["informes"].append(informe)
+        st.success("Guardado en Informes → Mis informes.")
+
+
 def criticas(juegos):
-    with st.expander("KEEP / FIX / OPPORTUNITY · "+tr("Análisis de reseñas","Review analysis"),expanded=True):
+    with st.expander("KEEP / FIX / OPPORTUNITY · "+tr("Análisis de reseñas","Review analysis"),expanded=False):
         opciones={r["app_id"]:r["nombre"] for r in juegos}
         aid=st.selectbox("Steam",list(opciones),format_func=opciones.get,key="opiniones")
         lang=st.selectbox("Idioma de la muestra",["all","spanish","english"])
@@ -3169,7 +3408,7 @@ def criticas(juegos):
                 "Prioridad":"Alta" if n/len(malas)>=.3 else "Media" if n/len(malas)>=.15 else "Baja"} for k,n in freq.items()]).sort_values("Menciones",ascending=False),hide_index=True)
             st.caption("Coincidencias léxicas en español e inglés. Una reseña puede tocar varios temas.")
         st.dataframe(pd.DataFrame(datos,columns=["Positiva","Extracto"]),height=160,hide_index=True)
-        if st.button(tr("Analizar y guardar con IA","Analyze and save with AI"),disabled=not GEMINI_API_KEY):
+        if st.button(tr("Analizar y guardar con IA","Analyze and save with AI"),disabled=not GEMINI_API_KEY or lectura66(proyecto)) and not lectura66(proyecto):
             texto=hablar("Agrupa motivos en KEEP, FIX y OPPORTUNITY, con ejemplos por número de reseña, prioridad y medidas concretas.",
                          dict(fuente="Steam",juego=opciones[aid],fecha=str(date.today()),reseñas=[(i+1,*v) for i,v in enumerate(datos)]))
             if texto:
@@ -6354,6 +6593,8 @@ def auditoria4(p,juegos):
         if steam5.open:
             panel58(p,juegos)
     with rev5:
+        if rev5.open and juegos:
+            panel72(p,juegos)
         with st.expander(tr("Demandas comunes en reseñas","Feature requests across games")):
             if st.button("Cruzar reseñas de VS",disabled=not juegos):
                 dic={"Cooperativo":r"coop|co-op|multijugador|multiplayer","Mando":r"controller|gamepad|mando",
@@ -8076,6 +8317,8 @@ def interfaz4():
                 cargar_calendario.clear()
                 cargar_historico_pulso.clear()
                 _serie70.clear()
+                pagina_resenas.clear()
+                st.session_state.pop("muestra72",None)
                 precios57.clear()
                 leer_6p.clear()
                 st.session_state.pop("sem59_actividad",None)
@@ -8387,7 +8630,7 @@ st.markdown(
         </div>
         <div class="crt-title-row">
             <div class="crt-title">INDIEPULSE ARCADE</div>
-            <div class="crt-insert-coin">VERSION 7.1</div>
+            <div class="crt-insert-coin">VERSION 7.2</div>
         </div>
 
     </div>
@@ -8420,7 +8663,7 @@ interfaz4()
 if st.session_state.get("roles4",{}).get(proyecto["v4"]["uid"])=="read":
     st.info("Solo lectura · puedes explorar una copia temporal. Los cambios no se guardan en la nube.")
 if st.session_state.get("anterior")!=(indice,proyecto["v4"]["uid"]):
-    for key in ["firma_b2b","diagnostico_nichos_ia","diagnostico_pulso_ia","firma_n","consulta_inf5","pendiente_inf5","cruce_ui","ultimo_par","sem59_actividad","muestras64","ultimo_informe_b2b","nicho_actual","top_fechas","sim_precio","sim_tags","idea_tags","idea_pvp","comp_sel_catalogo","comp_juego_extra","muestra_v3"]:
+    for key in ["firma_b2b","diagnostico_nichos_ia","diagnostico_pulso_ia","firma_n","consulta_inf5","pendiente_inf5","cruce_ui","ultimo_par","sem59_actividad","muestras64","ultimo_informe_b2b","nicho_actual","top_fechas","sim_precio","sim_tags","idea_tags","idea_pvp","comp_sel_catalogo","comp_juego_extra","muestra_v3","muestra72"]:
         st.session_state.pop(key,None)
     for key in list(st.session_state):
         if str(key).startswith(("accion4","simulador4","audit4","opciones6_","pregunta6_","fuentes6_","consulta6_","dias6_","ia6_","hist70_","interno70_","task_","contactos_","nichos_tags","sim_","mix_","FormSubmitter:proyecto_")):
