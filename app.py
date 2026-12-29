@@ -1,4 +1,4 @@
-APP_VERSION = "7.6"  # INDIEPULSE · streamlit run app.py | python app.py --sync
+APP_VERSION = "7.7"  # INDIEPULSE · streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -1095,7 +1095,8 @@ border:1px solid #393854;background:var(--bg-card);color:var(--text-main);border
 .stApp :is(.st-key-top73,.st-key-head73) [data-testid=stColumn]{width:100%;min-width:0}
 .stApp .st-key-top73 .st-key-find5 button{justify-content:flex-start;color:var(--text-soft);font-weight:400}
 .st-key-find5 button:after{content:"Ctrl K";margin-left:auto;border:1px solid #45435c;font-size:12px;padding:2px 6px;border-radius:5px}
-.stApp .st-key-bell73 button{background:transparent;border:0;padding:4px;gap:0}
+.stApp .st-key-bell73 button{background:transparent;border:0;padding:4px;gap:0;position:relative}
+.stApp .st-key-bell73 button p{font-size:10px;font-weight:700;color:var(--text-main);line-height:1}
 .stApp .st-key-perfil73 button{background:#433473;color:#e1d7ff;width:39px;height:39px;min-height:39px;border:1px solid #7463ac;border-radius:50%;padding:0}
 .modo73,.week73 span{font-size:13px;color:var(--text-soft);background:#ffffff0b;border:1px solid #8e87bf40;padding:4px 9px;border-radius:6px;width:fit-content;margin-left:auto;font-weight:500;letter-spacing:0}
 .stApp .st-key-head73 [data-testid=stHorizontalBlock]{display:grid;grid-template-columns:1fr minmax(140px,210px);align-items:center}
@@ -1417,7 +1418,7 @@ def obtener_token_twitch(client_id, client_secret):
 @st.cache_data(ttl=300)
 def cargar_catalogo():
     if DEMO:
-        return demo_cat
+        return consolidar(demo_cat)
     sql = f"""
     SELECT
       app_id,
@@ -1431,7 +1432,7 @@ def cargar_catalogo():
       ultima_actualizacion
     FROM `{PROJECT_ID}.{DATASET}.catalogo_juegos`
     """
-    return bq_client.query(sql).to_dataframe()
+    return consolidar(bq_client.query(sql).to_dataframe())
 
 
 @st.cache_data(ttl=300)
@@ -2103,6 +2104,7 @@ def guardar_etiquetas(aid, tags):
         WHEN NOT MATCHED THEN INSERT (app_id, tags) VALUES(s.app_id, s.tags)
     """, job_config=config).result()
     etiquetas_extra.clear()
+    cargar_catalogo.clear()
 
 
 def tw_ok(r):
@@ -6527,10 +6529,14 @@ def panel76(p):
     hoy=date.today()
     pruebas=[r for r in reversed(v.get("tests76",[])) if r["demo"]==DEMO]
     borrador=st.session_state.get(key+"draft")
-    with st.expander(tr("Comparar dos versiones","Compare two versions")+f" · {len(pruebas)}",expanded=bool(borrador)):
+    destino=st.session_state.pop("test77_"+v["uid"]+str(DEMO),None)
+    with st.expander(tr("Comparar dos versiones","Compare two versions")+f" · {len(pruebas)}",expanded=bool(borrador or destino)):
         nueva=tr("Nueva prueba","New test")
         mapa={r["id"]:r for r in pruebas}
-        sel=st.selectbox(tr("Prueba","Test"),list(mapa)+[""],index=len(mapa) if borrador else 0,
+        clave=key+str(len(mapa))+str(bool(borrador))
+        if destino in mapa:
+            st.session_state[clave]=destino
+        sel=st.selectbox(tr("Prueba","Test"),list(mapa)+[""],index=(len(mapa) if borrador else 0) if clave not in st.session_state else None,
             format_func=lambda i:mapa[i]["name"]+" · "+mapa[i]["start"] if i else nueva,key=key+str(len(mapa))+str(bool(borrador)))
         if not sel:
             st.caption(tr("Cambia un solo elemento. Usa la misma audiencia, canal y duración. Registra aquí los resultados de tu prueba externa.",
@@ -7442,7 +7448,9 @@ def semana59(p,diagnostico,hoy):
     uid=p["v4"]["uid"]
     key="sem59_"+uid
     titulo=tr("Plan semanal","Weekly plan")+f" · {hoy:%d/%m} – {hoy+timedelta(days=6):%d/%m}"
-    with st.expander("★ "+titulo,expanded=False):
+    with st.expander("★ "+titulo,expanded=False,on_change="rerun",key=key+"plan") as desplegable:
+        if getattr(desplegable,"open",True) is False:
+            return
         if not p["confirmado"]:
             st.caption(tr("Confirma la ficha para calcular el plan con tus cifras.","Confirm your project to build a plan from your numbers."))
             enlace5(st,5,0,key+"setup",tr("Completar mi proyecto","Set up project"))
@@ -7818,13 +7826,136 @@ def proyectos73():
         st.rerun()
 
 
+def bloques77(v):
+    orden=["Estado","Gráfico","Checklist","Rivales","Diagnóstico","Plan","Misiones","Accesos","Avisos","Mercado"]
+    visibles=v.get("inicio77")
+    if isinstance(visibles,list):
+        return [k for k in orden if k in visibles]
+    previos=v["panels"]
+    return [k for k in orden if k in previos or k in ("Plan","Accesos") or
+            (k in ("Gráfico","Checklist","Rivales","Diagnóstico") and "Estado" in previos)]
+
+
+def configurar77(p,elegidos,seguir):
+    if lectura66(p): return
+    v=p["v4"]
+    v["inicio77"]=bloques77({"inicio77":elegidos})
+    v["panels"]=[k for k in v["inicio77"] if k in ("Estado","Misiones","Avisos","Mercado")]
+    v["seguir77"]=bool(seguir)
+    v.pop("ultima77",None)
+    if seguir:
+        ruta=st.session_state.get("volver77",{}).get(v["uid"])
+        if destino77(ruta): v["ultima77"]=ruta
+
+
+def destino77(ruta):
+    if not isinstance(ruta,str): return None
+    par=opciones60().get(ruta)
+    if not par or par[0] in (0,11) or par==(5,7): return None
+    return par
+
+
+def recordar77(p,i,j):
+    ruta=f"{i}.{j}"
+    if not destino77(ruta): return
+    v=p["v4"]
+    st.session_state.setdefault("volver77",{})[v["uid"]]=ruta
+    if v.get("seguir77") is True and not lectura66(p):
+        v["ultima77"]=ruta
+
+
+def continuar77(p):
+    v=p["v4"]
+    guardada=v.get("ultima77") if v.get("seguir77") is True else None
+    return destino77(st.session_state.get("volver77",{}).get(v["uid"],guardada))
+
+
+def preferencias77(p):
+    v=p["v4"]
+    uid=v["uid"]
+    nombres=["Estado","Gráfico","Checklist","Rivales","Diagnóstico","Plan","Misiones","Accesos","Avisos","Mercado"]
+    etiquetas=dict(zip(nombres,tr(["Indicadores","Gráfico de wishlists","Checklist","Comparativa","Preparación","Plan semanal","Misiones","Accesos rápidos","Avisos","Descubrimiento"],
+                                  ["Metrics","Wishlist chart","Checklist","Comparison","Readiness","Weekly plan","Missions","Quick actions","Alerts","Discovery"])))
+    with st.form("vista77_"+uid):
+        elegidos=st.multiselect(tr("Bloques visibles","Visible sections"),nombres,default=bloques77(v),format_func=etiquetas.get)
+        guardar=st.checkbox(tr("Guardar la última herramienta con este proyecto","Save last tool with this project"),
+            value=v.get("seguir77") is True,help=tr("El equipo podrá ver la última pestaña. En sesiones temporales exporta el proyecto para conservarla.",
+            "The team can see the last tab. Export temporary projects to keep this setting."))
+        a,b,c=st.columns(3)
+        aplicar=a.form_submit_button(tr("Guardar vista","Save view"),disabled=lectura66(p))
+        foco=b.form_submit_button(tr("Solo cifras y tareas","Metrics and tasks"),disabled=lectura66(p))
+        todo=c.form_submit_button(tr("Mostrar todo","Show all"),disabled=lectura66(p))
+        if (aplicar or foco or todo) and not lectura66(p):
+            configurar77(p,["Estado","Checklist"] if foco else nombres if todo else elegidos,guardar)
+            recargar4()
+
+
+def pendientes77(p,hoy,demo):
+    v=p["v4"]
+    lista=[]
+    if p["confirmado"]:
+        criticos=[r for r in hoja55(p,hoy) if r["clave"] and not r["ok"] and r["margen"]<=0 and
+                  (r["fase"]==2 or hoy<=date.fromisoformat(p["fecha"]) or r["fase"]==1)]
+        if criticos:
+            lista.append(("h"+str(len(criticos))+p["fecha"],tr("Hitos críticos pendientes","Critical tasks due")+f" · {len(criticos)}",5,5))
+    r,c=ciclo75(p,demo)
+    if r and not c and hoy>=avance75(p,r,None,hoy)[1]:
+        lista.append(("w"+r["id"],tr("Revisar el resultado semanal","Review weekly results"),5,5))
+    pr=tareas66(v,hoy)
+    if pr:
+        lista.append(("p"+str(len(pr))+pr[0][0],tr("Seguimientos de PR","PR follow-ups")+f" · {len(pr)}",7,1))
+    for x in sorted(v.get("tests76",[]),key=lambda r:r["end"]):
+        if x["demo"]==demo and x["end"]<=str(hoy) and not tasas76(x):
+            lista.append(("t"+x["id"],tr("Faltan resultados","Missing results")+" · "+x["name"][:65],7,0))
+    return lista
+
+
+def activos77(p,hoy,demo):
+    uid=p["v4"]["uid"]
+    omitidos=st.session_state.get("pausa77",{}).get((uid,str(hoy),demo),[])
+    return [r for r in pendientes77(p,hoy,demo) if r[0] not in omitidos]
+
+
+def pausar77(uid,hoy,demo,ids):
+    pausas=st.session_state.setdefault("pausa77",{})
+    pausas[(uid,str(hoy),demo)]=list(dict.fromkeys(pausas.get((uid,str(hoy),demo),[])+ids))
+
+
+def abrir77(uid,demo,ruta,i,j):
+    if ruta.startswith("t"):
+        st.session_state["test77_"+uid+str(demo)]=ruta[1:]
+    ir5(i,j)
+
+
+def centro77(p):
+    hoy=date.today()
+    uid=p["v4"]["uid"]
+    filas=activos77(p,hoy,DEMO)
+    if filas:
+        st.markdown("#### "+tr("Pendiente de revisión","Needs attention"))
+        for k,r in enumerate(filas[:5]):
+            ruta,texto,i,j=r
+            a,b=st.columns([3,1],vertical_alignment="center")
+            a.text(texto)
+            b.button(tr("Revisar","Review"),key=f"abrir77_{uid}_{k}",on_click=abrir77,args=(uid,DEMO,ruta,i,j))
+        st.button(tr("Silenciar estos avisos por hoy","Mute these for today"),key="pausa77_"+uid,
+            help=tr("Solo en esta sesión. Las tareas siguen pendientes.","This session only. Tasks stay open."),
+            on_click=pausar77,args=(uid,hoy,DEMO,[r[0] for r in filas[:5]]))
+    if st.session_state.get("pausa77",{}).get((uid,str(hoy),DEMO)):
+        if st.button(tr("Restaurar avisos silenciados","Restore muted alerts"),key="rest77_"+uid):
+            st.session_state["pausa77"].pop((uid,str(hoy),DEMO),None)
+            st.rerun()
+    return bool(filas)
+
+
 def cabecera73():
     with st.container(key="top73"):
         buscar,modo,avisos,perfil=st.columns([5,4,1,1],vertical_alignment="center")
         if buscar.button(tr("Buscar en IndiePulse","Search IndiePulse"),key="find5",shortcut="Ctrl+K",icon=":material/search:",width="stretch"):
             buscar5()
         modo.html('<div class="modo73">'+("Demo · "+tr("Datos simulados","Sample data") if DEMO else f"INDIEPULSE · v{APP_VERSION}")+'</div>')
-        avisos.button(" ",icon=":material/notifications:",key="bell73",on_click=ir5,args=(11,0),help=tr("Alertas","Alerts"))
+        n77=len(activos77(proyecto,date.today(),DEMO))
+        avisos.button(("9+" if n77>9 else str(n77)) if n77 else " ",icon=":material/notifications:",key="bell73",on_click=ir5,args=(11,0),help=tr("Pendientes de revisión","Pending reviews") if n77 else tr("Alertas","Alerts"))
         if perfil.button(f"P{indice+1}",key="perfil73",help=tr("Mis proyectos","Projects")):
             proyectos73()
 
@@ -7834,30 +7965,36 @@ def tablero4(p):
     hoy=date.today()
     restante=(date.fromisoformat(p["fecha"])-hoy).days
     a=runway4(v)
-    diagnostico=viabilidad54(p,df_cal,hoy)
+    diagnostico=viabilidad54(p,df_cal,hoy) if set(bloques77(v)) & {"Plan","Diagnóstico","Avisos"} else []
     alertas=[r[2] for r in diagnostico if r[0] in ("riesgo","revisar") or not p["confirmado"]]
     if v["rules"] and "Avisos" in v["panels"]:
         alertas+=avisos4(p)
 
     portada73(p)
-    if "Estado" in v["panels"]:
+    visibles=bloques77(v)
+    if "Estado" in visibles:
         estado73(p,hoy)
-        graf,x=st.columns([1.5,1])
+    graf,x=st.columns([1.5,1]) if "Gráfico" in visibles and "Checklist" in visibles else (st,st)
+    if "Gráfico" in visibles:
         with graf.container(key="growth73"):
             evolucion5(p)
+    if "Checklist" in visibles:
         with x.container(key="plan73"):
             semana73(p,hoy)
+    if "Rivales" in visibles:
         comparativa73(p)
+    if "Diagnóstico" in visibles:
         resumen5=tr("Rivales","Rivals")+f" · {len(p['rivales'])}   /   "+tr("Por recuperar","Unrecovered")+f" · {max(0,p['presupuesto']-p['ingresos']):,.0f} €"
         semanal=ritmo4(p,7)
         st.caption(resumen5+"   /   "+tr("Caja en meses","Runway in months")+f" · {round(a,1) if a is not None else '—'}   /   "+tr("Wishlists por semana","Weekly wishlists")+f" · {round(semanal*7) if semanal is not None else '—'}")
-    if "Estado" in v["panels"] or not p["confirmado"]:
+    if "Diagnóstico" in visibles:
         panel54(p,diagnostico)
         panel60(p,diagnostico,hoy)
     seguimientos=tareas66(v,hoy)
     if seguimientos and "Avisos" in v["panels"]:
         enlace5(st,7,1,"avisos66",tr(f"PR · Revisar seguimientos pendientes ({len(seguimientos)})",f"PR · Review due follow-ups ({len(seguimientos)})"))
-    semana59(p,diagnostico,hoy)
+    if "Plan" in visibles:
+        semana59(p,diagnostico,hoy)
     if "Misiones" in v["panels"]:
         with st.expander(tr("Misiones diarias","Daily missions"),expanded=avanzado5):
             st.markdown("#### "+tr("Misiones diarias","Daily missions"))
@@ -7871,9 +8008,10 @@ def tablero4(p):
                 v["tasks"][hoy_key]=hechos
             xp=sum(len(r) for r in v["tasks"].values())*25
             st.caption(f"★ {xp} XP · LVL {xp//250+1} · "+("🏆 Perfect day" if len(hechos)==len(opciones) else f"{len(hechos)}/{len(opciones)}"))
-    st.markdown("#### "+tr("Accesos rápidos","Quick actions"))
-    for col,(i,j),texto in zip(st.columns(4),[(1,0),(1,4),(3,1),(6,0)],tr(["Comparar juegos","Simular ventas","Elegir fecha","Consultar a la IA"],["Compare games","Simulate sales","Pick a date","Ask AI"])):
-        enlace5(col,i,j,f"quick5_{i}_{j}",texto)
+    if "Accesos" in visibles:
+        st.markdown("#### "+tr("Accesos rápidos","Quick actions"))
+        for col,(i,j),texto in zip(st.columns(4),[(1,0),(1,4),(3,1),(6,0)],tr(["Comparar juegos","Simular ventas","Elegir fecha","Consultar a la IA"],["Compare games","Simulate sales","Pick a date","Ask AI"])):
+            enlace5(col,i,j,f"quick5_{i}_{j}",texto)
     if "Avisos" in v["panels"]:
         with st.expander(tr("Últimos avisos","Latest alerts")+f" · {len(alertas)}",expanded=avanzado5):
             st.markdown("#### "+tr("Notificaciones","Notifications"))
@@ -7888,9 +8026,7 @@ def tablero4(p):
     if "Mercado" in v["panels"]:
         enlace5(st,0,1,"desc5",tr("Ver descubrimiento","Discovery"))
     with st.expander(tr("Personalizar inicio","Customize home")):
-        opciones=["Estado","Misiones","Avisos","Mercado"]
-        v["panels"]=st.multiselect(tr("Paneles","Panels"),opciones,default=[i for i in v["panels"] if i in opciones],
-            format_func=lambda x:tr(x,dict(Estado="Status",Misiones="Missions",Avisos="Alerts",Mercado="Market")[x]),key="panels"+v["uid"])
+        preferencias77(p)
         editar60(p)
         extra=st.text_input(tr("Nueva misión","New mission"),max_chars=90)
         if st.button(tr("Añadir misión","Add mission")) and extra.strip() and extra not in v["custom"]:
@@ -8030,6 +8166,7 @@ def tabs5(i):
     tabs=st.tabs(nombres,default=nombres[inicio[i][1]],key=key,on_change="rerun")
     seleccion=next((k for k,t in enumerate(tabs) if t.open),j)
     recordar60(i,seleccion)
+    recordar77(proyecto,i,seleccion)
     return tabs
 
 
@@ -8235,6 +8372,10 @@ def evolucion5(p):
 def interfaz4():
     with st.sidebar:
         st.html('<div class="brand73"><div>INDIEPULSE<small>ARCADE</small></div></div>')
+        ultima=continuar77(proyecto)
+        if ultima and st.session_state.nav_modulo==MODULOS_NAV[0]:
+            i,j=ultima
+            enlace5(st,i,j,"seguir77",tr("Retomar","Resume")+" · "+nombres5(i)[j])
         atajos=accesos60(proyecto)
         if atajos:
             st.caption(tr("★ FIJADOS","★ PINNED"))
@@ -8485,7 +8626,7 @@ color:#dffaff!important;font-size:clamp(.8rem,1.25vw,1.35rem)!important;font-wei
 
 try:
     with st.spinner("LOADING // STEAM + TWITCH"):
-        df_cat=consolidar(cargar_catalogo())
+        df_cat=cargar_catalogo()
         fallos60=[]
         def fuente60(fn,tabla,campos):
             try:
@@ -8633,6 +8774,8 @@ if seccion==MODULOS_NAV[1]:
 # El menú y el encabezado usan la misma etiqueta traducida.
 
 # ==========================================================
+if seccion==MODULOS_NAV[10]:
+    recordar77(proyecto,MODULOS_NAV.index(seccion),0)
 if seccion==MODULOS_NAV[9]:
     informes5(proyecto)
 elif seccion==MODULOS_NAV[10]:
@@ -8642,8 +8785,9 @@ elif seccion==MODULOS_NAV[11]:
     avisos,reglas=tabs5(11)
     if avisos.open:
         with avisos:
+            pendientes_locales=centro77(proyecto)
             mensajes=avisos4(proyecto)
-            if not mensajes:
+            if not mensajes and not pendientes_locales:
                 st.caption(tr("Sin avisos del proyecto.","No project alerts."))
             for msg in mensajes:
                 st.text(msg)
@@ -8652,7 +8796,7 @@ elif seccion==MODULOS_NAV[11]:
         alertas4(proyecto)
 elif seccion=="START":
     inicio5=tabs5(0)
-    if inicio5[0].open and "Mercado" in proyecto["v4"]["panels"]:
+    if inicio5[0].open:
         st.html("<style>[class*='st-key-tabs5_0_'] > div > [role=tablist]{display:none}</style>")
     with inicio5[0]:
         if inicio5[0].open:
