@@ -1,4 +1,4 @@
-APP_VERSION = "7.9"  # INDIEPULSE · streamlit run app.py | python app.py --sync
+APP_VERSION = "7.9.1"  # INDIEPULSE · streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -5964,18 +5964,21 @@ def panel79(p):
     hoy=datetime.now(timezone.utc).date()
     disponibles=sorted(t for t,n in conteo_cat41.items() if n and t!="Indie")
     st.markdown("#### "+tr("Validador de ideas","Idea validator"))
+    ejemplo=tr("Terror cooperativo para cuatro jugadores. Las criaturas reaccionan al sonido.","Four-player co-op horror. Creatures react to sound.")
     texto=st.text_area(tr("Describe tu juego","Describe your game"),value=p["concepto"],key=k+"text",max_chars=4000,
-        placeholder=tr("Terror cooperativo para cuatro jugadores. Las criaturas reaccionan al sonido.","Four-player co-op horror. Creatures react to sound."))
-    sugeridas=sugerir79(texto,disponibles)
+        placeholder=tr("Escribe aquí tu idea…","Type your idea here…"))
+    if not texto.strip():
+        st.button(tr("Usar ejemplo de terror cooperativo","Use co-op horror example"),key=k+"example",
+                  on_click=st.session_state.__setitem__,args=(k+"text",ejemplo))
     clave=k+"tags"
     if clave not in st.session_state or st.session_state.get(k+"last")!=texto:
         st.session_state[k+"last"]=texto
-        st.session_state[clave]=sugeridas or ([t for t in p["etiquetas"] if t in disponibles][:5] if texto==p["concepto"] else [])
+        st.session_state[clave]=sugerir79(texto,disponibles) if texto.strip() else []
     elif any(t not in disponibles for t in st.session_state[clave]):
         st.session_state[clave]=[t for t in st.session_state[clave] if t in disponibles]
-    tags=st.multiselect(tr("Etiquetas detectadas · revisa hasta cinco","Detected tags · review up to five"),disponibles,key=clave,max_selections=5)
-    st.caption(tr("El texto sugiere etiquetas mediante palabras clave. El análisis usa tu selección y los supuestos de producción. Puedes probar otra idea sin modificar la ficha.",
-                  "Keywords suggest tags. The assessment uses your selection and production assumptions. Your project stays unchanged."))
+    tags=st.multiselect(tr("Etiquetas de la idea · hasta cinco","Idea tags · up to five"),disponibles,key=clave,max_selections=5)
+    st.caption(tr("Al cambiar la descripción se vuelven a sugerir etiquetas del catálogo. Puedes editarlas sin cambiar tu proyecto.",
+                  "Editing the description refreshes suggested catalog tags. You can edit them without changing your project."))
     with st.expander(tr("Precio, presupuesto y equipo","Price, budget and team")):
         nombre=st.text_input(tr("Nombre provisional","Working title"),value=p["nombre"],key=k+"name",max_chars=100)
         a,b=st.columns(2)
@@ -5991,8 +5994,15 @@ def panel79(p):
     if st.button(tr("Validar idea","Validate idea"),type="primary",key=k+"run"):
         st.session_state.pop(k+"reviews",None)
         st.session_state.pop(k+"result",None)
-        if not all([idea["nombre"],idea["concepto"],tags]):
-            st.info(tr("Completa el nombre, el concepto y al menos una etiqueta del catálogo.","Enter a title, concept and at least one catalog tag."))
+        if not idea["concepto"]:
+            st.info(tr("Falta la descripción. Escribe tu idea en «Describe tu juego» o pulsa «Usar ejemplo de terror cooperativo».",
+                       "Enter a description or use the co-op horror example."))
+            return
+        if not idea["nombre"]:
+            st.info(tr("Falta el nombre provisional. Rellénalo en «Precio, presupuesto y equipo».","Enter a working title under Price, budget and team."))
+            return
+        if not tags:
+            st.info(tr("Selecciona al menos una etiqueta en «Etiquetas de la idea».","Select at least one idea tag.") if disponibles else tr("El catálogo no tiene etiquetas disponibles.","No catalog tags available."))
             return
         d=diagnostico79(idea,df_cat,df_pulso,datetime.now(timezone.utc),meses,coste,DEMO)
         st.session_state[k+"result"]=(firma,d)
