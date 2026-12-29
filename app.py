@@ -1,4 +1,4 @@
-APP_VERSION = "7.9.1"  # INDIEPULSE · streamlit run app.py | python app.py --sync
+APP_VERSION = "8.0"  # INDIEPULSE · streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -545,6 +545,7 @@ def validate4(p):
         validar76(x)
         if x["id"] in ids76: raise ValueError("Duplicate test")
         ids76.add(x["id"])
+    validar80(v.get('history80',[]))
     validar66(v)
     if "gastado67" in v and (type(v["gastado67"]) not in (int,float) or not 0<=v["gastado67"]<=10**10):
         raise ValueError("gastado67")
@@ -5378,6 +5379,10 @@ def ampliar63(p,fuentes,acciones,hoy,opciones):
 def motivo63(k,r):
     if DEMO:
         return "datos de demostración"
+    if k.startswith("V") and k!="V1":
+        return "dos observaciones de catálogo sin atribución causal"
+    if k.startswith("A"):
+        return "prueba manual sin control de audiencia"
     if k.startswith("N"):
         return "recuerdo sin verificar"
     if k.startswith("F"):
@@ -5426,7 +5431,7 @@ def respuesta63(pregunta,contexto,acciones,usar_ia):
     if usar_ia:
         try:
             respuesta=respuesta_6p(pregunta,contexto)
-        except (RuntimeError,TimeoutError,ConnectionError,ValueError,TypeError):
+        except (RuntimeError,TimeoutError,ConnectionError,ValueError,TypeError,KeyError):
             respuesta=None
     cabecera=contexto["juego"]+" · "+contexto["fecha"]+(" · DEMO" if contexto["demo"] else "")
     if respuesta:
@@ -5461,6 +5466,8 @@ def respuesta_6p(pregunta,contexto):
         "Usa solo IDs existentes. No escribas cifras en el texto, la aplicación mostrará las cifras de las fuentes. "
         "No confundas correlación y causa. Si faltan datos explica qué falta y cómo obtenerlo. "
         "Da primero una acción concreta, explica por qué y qué indicador revisar después. "
+        "Usa V1 para evolución del proyecto, V2 a V4 para rivales y A para pruebas de marketing solo si aparecen. Cita periodos con sus referencias. "
+        "No deduzcas ventas a partir del cambio de reseñas ni declares ganador de una prueba sin evidencia. "
         "Los recuerdos N son preferencias o hipótesis antiguas, nunca hechos verificados. Las decisiones E y revisiones R son históricas. "
         "Si hay conflicto con la ficha actual avisa de ello. No propongas un precio exacto ni confundas el presupuesto con el PVP. "
         "No atribuyas a una fuente lo que no dice.\n"+serializar({"pregunta":pregunta,"contexto":contexto}))
@@ -5488,15 +5495,28 @@ def informe_6p(p,fuentes,acciones,hoy):
 
 
 def respuesta_local_6p(pregunta,acciones,fuentes):
-    temas={"Semana":"semana|weekly|esta prioridad","Tesorería":"tesorer|caja|runway|liquidez","Preparación":"preparaci|revisi[oó]n|readiness","Decisiones":"decisi[oó]n|decisiones|decid","Lanzamiento":"lanzamiento|hito|checklist|prioridad","Memoria":"recuerd|memoria","Precio":"precio|pvp|cobrar|costar","Recuperación":"copias|coste|presupuesto|recuper|venta|rentab",
+    temas={"Evolución":"qu[eé] (?:ha |han )?cambi|desde (?:la |mi )?(?:[uú]ltima |anterior )?revisi|evoluci[oó]n (?:del|de mi) proyecto|what changed",
+           "Marketing":"prueba[s]? (?:a/b|de marketing)|variantes?|a/b|marketing|campaña","Tesorería":"tesorer|caja|runway|liquidez","Preparación":"preparaci|revisi[oó]n|readiness","Decisiones":"decisi[oó]n|decisiones|decid","Lanzamiento":"lanzamiento|hito|checklist|prioridad","Memoria":"recuerd|memoria","Precio":"precio|pvp|cobrar|costar","Recuperación":"copias|coste|presupuesto|recuper|venta|rentab",
            "Visibilidad":"wishlist|visibilidad|deseos","Competencia":"rival|compet|referente",
-           "Tendencia":"evoluci|twitch|tendencia|históric|jugador"}
+           "Tendencia":"evoluci|twitch|tendencia|históric|jugador|mercado","Semana":"semana|weekly|esta prioridad"}
     tema=next((k for k,v in temas.items() if re.search(v,pregunta,re.I)),None)
-    prefijos={"Semana":"S1","Tesorería":"T","Preparación":"R","Decisiones":"E","Lanzamiento":"L","Memoria":"N","Precio":"C0","Recuperación":"F","Visibilidad":"W","Competencia":"C","Tendencia":("H","D")}
+    prefijos={"Evolución":"V","Marketing":("A","M2"),"Semana":"S1","Tesorería":"T","Preparación":"R","Decisiones":"E","Lanzamiento":"L","Memoria":"N","Precio":"C0","Recuperación":"F","Visibilidad":"W","Competencia":"C","Tendencia":("H","D")}
     refs=["P1","P2"]
     if tema:
         refs.extend([k for k in fuentes if k.startswith(prefijos[tema])][:5])
     seleccion=[a for a in acciones if a[0]==tema or (tema=="Competencia" and a[0]=="Diferenciación")]
+    consulta=normal_texto5(pregunta)
+    if re.search(r"que (?:deberia )?ha(?:go|cer) (?:primero|hoy)|por donde empiezo|que priorizo|what (?:comes first|should i do)",consulta):
+        seleccion=prioridad80(acciones)
+        refs=[]
+        tema="Prioridad"
+    if tema=="Evolución" and not seleccion:
+        seleccion=[("Evolución","Por medir","Abre ¿Qué ha cambiado en mi proyecto?, guarda una revisión y activa Evolución en Contexto adicional. Hace falta una revisión de un día anterior.",["P2"])]
+    if tema=="Marketing" and not seleccion:
+        seleccion=[("Marketing","Revisar","Contrasta las campañas declaradas y comprueba que no haya altas duplicadas." if "M2" in fuentes else "Registra una campaña o activa Pruebas de marketing en Contexto adicional para revisar las comparaciones vencidas.",["M2"] if "M2" in fuentes else ["P1"])]
+    if tema=="Tendencia" and not seleccion:
+        fuentes_hist=[k for k in fuentes if k.startswith(("D","H"))]
+        seleccion=[("Tendencia","Revisar","Revisa la cobertura antes de inferir una tendencia." if fuentes_hist else "Activa los históricos en AI Copilot → Competidores para comparar periodos.",fuentes_hist[:3] or ["P1"])]
     if tema=="Semana" and not seleccion:
         seleccion=[("Semana","Revisar","Fija una prioridad en My Studio → Checklist y activa Prioridad semanal en Contexto adicional.",["P1"])]
     if tema=="Tesorería" and not seleccion:
@@ -5514,6 +5534,139 @@ def respuesta_local_6p(pregunta,acciones,fuentes):
     return anexar_6p("\n\n".join(lineas),refs,fuentes)
 
 
+def corte80(p,rivales,hoy,demo):
+    riv={}
+    for x in rivales.head(10).itertuples():
+        dia=fecha_6p(x.ultima_actualizacion)
+        if dia=="sin fecha" or dia>str(hoy): continue
+        if pd.isna(x.total_resenas) or not math.isfinite(x.total_resenas) or x.total_resenas<0: continue
+        precio=float(x.precio_eur) if pd.notna(x.precio_eur) and math.isfinite(x.precio_eur) and x.precio_eur>=0 else None
+        riv[str(int(x.app_id))]=[dia,int(x.total_resenas),precio]
+    return dict(dia=str(hoy),demo=bool(demo),wl=p["wishlists"],meta=p["objetivo"],copias=p["ventas"],
+                neto=p["ingresos"],gasto=p["presupuesto"],pvp=p["precio"],fecha=p["fecha"],
+                hitos=preparacion55(p)[0],caja=p["v4"]["cash"],riv=riv)
+
+
+def validar80(datos):
+    if not isinstance(datos,list) or len(datos)>120: raise ValueError("history80")
+    vistos=set()
+    for x in datos:
+        if not isinstance(x,dict) or type(x.get("demo"))!=bool: raise ValueError("history80")
+        for k in ("dia","fecha"):
+            if not isinstance(x.get(k),str) or str(date.fromisoformat(x[k]))!=x[k]: raise ValueError(k)
+        par=(x["demo"],x["dia"])
+        if par in vistos: raise ValueError("duplicate80")
+        vistos.add(par)
+        for k in ("wl","meta","copias","neto","gasto","pvp","hitos","caja"):
+            if type(x.get(k)) not in ((float,int) if k in ("neto","pvp") else (int,)) or not 0<=x[k]<=10**10:
+                raise ValueError(k)
+        if not isinstance(x.get("riv"),dict) or len(x["riv"])>10: raise ValueError("riv")
+        for id_,r in x["riv"].items():
+            if not re.fullmatch(r"[1-9][0-9]{0,9}",id_) or not isinstance(r,list) or len(r)!=3: raise ValueError("riv")
+            if not isinstance(r[0],str) or str(date.fromisoformat(r[0]))!=r[0] or r[0]>x["dia"]: raise ValueError("date")
+            if type(r[1])!=int or r[1]<0 or (r[2] is not None and (type(r[2]) not in (int,float) or not 0<=r[2]<=10**10)):
+                raise ValueError("market")
+
+
+def guardar80(p,x):
+    if lectura66(p) or not p["confirmado"]: return False
+    datos=p["v4"].get("history80",[])
+    if x in datos: return False
+    otros=[r for r in datos if r["demo"]!=x["demo"]]
+    propios=[r for r in datos if r["demo"]==x["demo"] and r["dia"]!=x["dia"]]
+    nuevos=otros+sorted(propios+[x],key=lambda r:r["dia"])[-60:]
+    validar80(nuevos)
+    p["v4"]["history80"]=nuevos
+    return True
+
+
+def comparar80(antes,actual,nombres):
+    if antes["demo"]!=actual["demo"] or antes["dia"]>=actual["dia"]: return [],[]
+    filas=[]
+    for k,t in (("wl","Wishlists"),("copias","Copias"),("neto","Ingresos netos €"),("hitos","Hitos previos completados"),
+                ("caja","Caja €"),("gasto","Presupuesto €"),("meta","Meta de wishlists"),("pvp","PVP €"),("fecha","Estreno")):
+        a,b=antes[k],actual[k]
+        if a==b: continue
+        if k=="fecha":
+            cambio=f"{(date.fromisoformat(b)-date.fromisoformat(a)).days:+} días"
+        else:
+            cambio=f"{b-a:+,.2f}" if k in ("neto","pvp") else f"{b-a:+,}"
+        filas.append((t,str(a),str(b),cambio))
+    mercado=[]
+    for aid,(dia,nuevo,pvp) in actual["riv"].items():
+        if aid not in antes["riv"]: continue
+        previo,viejo,precio=antes["riv"][aid]
+        if dia<=previo: continue
+        nombre=str(nombres.get(int(aid),aid))[:90]
+        dato=f"{nombre} · Steam #{aid} · {previo} → {dia} · reseñas acumuladas {viejo:,} → {nuevo:,} ({nuevo-viejo:+,})"
+        if pvp is not None and precio is not None and precio!=pvp:
+            dato+=f" · precio observado {precio:.2f} → {pvp:.2f} €"
+        mercado.append((abs(nuevo-viejo),dato))
+    mercado.sort(key=lambda t:-t[0])
+    return filas,[x[1] for x in mercado]
+
+
+def evolucion80(p,hoy,rivales,nombres,opciones,fuentes,acciones):
+    uid=p["v4"]["uid"]
+    datos=[r for r in p["v4"].get("history80",[]) if r["demo"]==DEMO and r["dia"]<=str(hoy)]
+    anteriores={x["dia"]:x for x in datos if x["dia"]<str(hoy)}
+    with st.expander(tr("¿Qué ha cambiado en mi proyecto?","What changed in my project?")+f" · {len(datos)}"):
+        if not p["confirmado"]:
+            st.caption(tr("Confirma la ficha en My Studio antes de guardar tu primera referencia.","Confirm your project in My Studio before saving a baseline."))
+            return
+        actual=corte80(p,rivales,hoy,DEMO)
+        st.caption(tr("Guarda cifras del proyecto y hasta diez rivales en el proyecto activo. Una revisión diaria UTC, hasta 60 por modo. El equipo con acceso podrá verla.",
+                      "Save project figures and up to ten rivals with your project. One UTC snapshot daily, up to 60 per mode. Project members can see it."))
+        existe=any(x["dia"]==str(hoy) for x in datos)
+        guardar=tr("Actualizar revisión de hoy","Update today's snapshot") if existe else tr("Guardar revisión de hoy","Save today's snapshot")
+        if st.button(guardar,disabled=lectura66(p) or actual in datos,key="guardar80_"+uid):
+            if guardar80(p,actual): recargar4()
+        if existe: st.caption(tr("Ya hay una revisión de hoy. Actualizarla sustituye sus cifras.","Updating replaces today's snapshot."))
+        if not anteriores:
+            st.caption(tr("Para ver cambios, vuelve otro día con datos actualizados.","Come back another day with updated figures to see changes."))
+            return
+        dia=st.selectbox(tr("Comparar hoy con","Compare today with"),sorted(anteriores,reverse=True),key="base80_"+uid)
+        filas,mercado=comparar80(anteriores[dia],actual,nombres)
+        if filas:
+            st.dataframe(pd.DataFrame(filas,columns=["Indicador",dia,str(hoy),"Cambio"]),hide_index=True,width="stretch")
+        else: st.caption(tr("Las cifras del proyecto se mantienen.","No change in project figures."))
+        for texto in mercado[:3]: st.text(texto)
+        if not mercado: st.caption(tr("Sin rivales comunes con dos fechas de catálogo distintas.","No shared peers with two different catalog dates."))
+        st.caption(tr("Los cambios pueden ser correcciones manuales. Las reseñas acumuladas no equivalen a ventas. Activa Evolución en Contexto adicional para incluir esta comparación en las respuestas.",
+                      "Changes may include manual corrections. Review counts are not sales. Enable Evolución under Additional context to use this comparison in answers."))
+    if "Evolución" not in opciones: return
+    detalle=" · ".join(f"{t} {a} → {b} ({delta})" for t,a,b,delta in filas) or "Sin cambios registrados en las cifras del proyecto."
+    fuentes["V1"]=dict(dato=f"{dia} → {hoy} · "+detalle,fuente="Revisiones manuales del proyecto",
+                        confianza=NIVELES_6P[0 if DEMO else 1])
+    refs=["V1"]
+    for i,txt in enumerate(mercado[:3],1):
+        ref="V"+str(i+1)
+        fuentes[ref]=dict(dato=txt,fuente="Catálogo · rivales comunes, por variación absoluta de reseñas",confianza=NIVELES_6P[0])
+        refs.append(ref)
+    consejo="Comprueba los cambios de meta, presupuesto y fecha antes de comparar resultados." if any(r[0] in ("Meta de wishlists","Presupuesto €","Estreno","PVP €") for r in filas) else "Contrasta el cambio con las acciones registradas en esas fechas. No atribuyas el resultado a una campaña sin comprobarlo."
+    if not filas: consejo="Actualiza las cifras de My Studio si has recibido nuevos resultados."
+    if mercado: consejo+=" Comprueba las rebajas y actualizaciones de los rivales antes de interpretar el movimiento de reseñas."
+    else: consejo+=" Sin nuevas tomas comparables de rivales."
+    acciones.append(("Evolución","Revisar",consejo,refs))
+
+
+def prioridad80(acciones):
+    orden={"Por confirmar":0,"Alto":1,"Elevado":2,"Vigilar":3,"Por medir":4,"Revisar":5,"Muestra corta":6,"Sin muestra":6}
+    return sorted(acciones,key=lambda a:orden.get(a[1],7))[:3]
+
+
+def resultados80(p,hoy,fuentes,acciones):
+    pruebas=[x for x in p["v4"].get("tests76",[]) if x["demo"]==DEMO and x["end"]<=str(hoy)]
+    for i,x in enumerate(sorted(pruebas,key=lambda x:x["end"],reverse=True)[:3],1):
+        ref=f"A{i}"
+        tasas=tasas76(x)
+        va,wa,vb,wb=x["counts"]
+        texto=f"{x['name'][:120]} · {x['channel']} · {x['start']} → {x['end']} · wishlists/visitas A {wa}/{va}, B {wb}/{vb}. "
+        texto+=f"A {tasas[0]:.2f} %, B {tasas[1]:.2f} %, B − A {tasas[2]:+.2f} pp." if tasas else "Faltan visitas en una o ambas versiones."
+        fuentes[ref]=dict(dato=texto,fuente="Marketing · totales manuales",confianza=NIVELES_6P[0])
+        acciones.append(("Marketing","Revisar","Repite la comparación con audiencias similares antes de ampliar el gasto." if tasas else "Completa las visitas y altas por variante en Marketing.",[ref]))
+
+
 def copiloto():
     p=proyecto
     hoy=datetime.now(timezone.utc).date()
@@ -5522,7 +5675,7 @@ def copiloto():
     lectura=st.session_state.get("roles4",{}).get(uid)=="read"
     with ask:
         st.caption("Elige el contexto antes de preguntar. Para añadir históricos, activa la consulta en Competidores.")
-        opciones=st.multiselect(tr("Contexto adicional","Additional context"),["Notas","Conversación","Informes","Calendario","Último cruce","Recuerdos","Decisiones","Revisiones","Prioridad semanal"],
+        opciones=st.multiselect(tr("Contexto adicional","Additional context"),["Notas","Conversación","Informes","Calendario","Último cruce","Recuerdos","Decisiones","Revisiones","Prioridad semanal","Evolución","Pruebas de marketing"],
             default=[],key=f"opciones6_{uid}")
         especialista=st.selectbox(tr("Especialista","Specialist"),list(ROLES4))
         st.caption(tr(f"{len(recuerdos63(p))}/8 recuerdos fijados. Activa Recuerdos, Decisiones o Revisiones para usarlos. Las conversaciones e informes anteriores pueden contener información ya citada.",
@@ -5593,6 +5746,25 @@ def copiloto():
     with risk:
         fuentes,acciones=diagnostico_6p(p,rivales,series,hoy)
         ampliar63(p,fuentes,acciones,hoy,opciones)
+        if "Pruebas de marketing" in opciones:
+            resultados80(p,hoy,fuentes,acciones)
+    with ask:
+        evolucion80(p,hoy,rivales,nombres_r,opciones,fuentes,acciones)
+        if acciones:
+            tema80,_,paso80,refs80=prioridad80(acciones)[0]
+            destinos80={"Ficha":(5,0),"Tesorería":(5,1),"Lanzamiento":(5,5),"Visibilidad":(5,3),
+                        "Precio":(1,4),"Recuperación":(1,4),"Marketing":(7,0),"Competencia":(1,0),
+                        "Diferenciación":(1,3),"Semana":(5,5),"Decisiones":(5,6),"Tendencia":(6,3)}
+            izq,der=st.columns([3,1],vertical_alignment="center")
+            izq.caption(tr("Prioridad · ","Priority · ")+tema80)
+            izq.write(paso80)
+            i80,j80=destinos80.get(tema80,(6,4))
+            enlace5(der,i80,j80,"seguir80_"+uid)
+            with st.expander(tr("Por qué es prioritario","Why this comes first")):
+                st.caption(tr("Primero datos por confirmar y riesgos altos. A igualdad de nivel se mantiene el orden del diagnóstico.","Unconfirmed data and high risks first. Ties follow the diagnostic order."))
+                for ref80 in refs80:
+                    st.text(f"[{ref80}] "+fuentes[ref80]["dato"]+" · "+fuentes[ref80]["confianza"])
+    with risk:
         st.markdown(tr("#### Riesgos y próximas decisiones","#### Risks and next steps"))
         for tema,riesgo,accion,refs in acciones:
             with st.expander(f"{tema} · {riesgo}  /  "+ " ".join(f"[{k}]" for k in refs)):
@@ -5657,11 +5829,16 @@ def copiloto():
     with ask:
         if lectura:
             st.caption(tr("Solo lectura. Puedes consultar el historial y descargar la estrategia.","Read only. Browse history and download the strategy."))
-        a,b=st.columns(2)
+        a,b,c=st.columns(3)
         sugerida=a.button(tr("Generar estrategia","Generate strategy"),disabled=lectura,key="estrategia63_"+uid)
         urgente=b.button(tr("¿Qué hago primero?","What comes first?"),disabled=lectura,key="urgente63_"+uid)
+        cambio80=c.button(tr("¿Qué ha cambiado?","What changed?"),key="cambio80_"+uid,disabled=lectura)
+        if cambio80 and "V1" not in fuentes:
+            st.info(tr("Activa Evolución en Contexto adicional y elige una revisión anterior en ¿Qué ha cambiado en mi proyecto? Si es la primera vez, guarda la de hoy y vuelve otro día.","Enable Evolución and select an earlier snapshot. If you have none, save one today and return another day."))
         pregunta=st.chat_input(f"Pregunta sobre {p['nombre']}",max_chars=1500,key=f"pregunta6_{uid}",disabled=lectura)
-        if sugerida:
+        if cambio80 and "V1" in fuentes:
+            pregunta="¿Qué ha cambiado en mi proyecto y entre mis rivales desde la revisión elegida? Explica las diferencias medidas, las limitaciones y el siguiente paso."
+        elif sugerida:
             pregunta="Prepara un informe personalizado de posicionamiento, precio, riesgos y siguientes acciones considerando mi concepto, mis restricciones, los rivales y sus tendencias."
         elif urgente:
             pregunta="¿Qué hago primero esta semana? Prioriza los problemas más urgentes con sus evidencias y cómo medir el resultado."
