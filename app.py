@@ -1,4 +1,4 @@
-APP_VERSION = "7.7"  # INDIEPULSE · streamlit run app.py | python app.py --sync
+APP_VERSION = "7.8"  # INDIEPULSE · streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -7323,6 +7323,122 @@ def viabilidad54(p,cal,hoy):
     return sorted(filas,key=lambda r:("riesgo","revisar","pendiente","ok").index(r[0]))
 
 
+def prioridades78(p,filas,hoy):
+    # Solo hitos críticos cuyo plazo ya llegó o vence en los próximos siete días.
+    fecha=date.fromisoformat(p["fecha"])
+    pendientes=[r for r in hoja55(p,hoy) if r["clave"] and not r["ok"] and r["margen"]<=7 and
+                (r["fase"]==0 or (r["fase"]==1 and fecha<=hoy))]
+    urgentes=sorted(pendientes,key=lambda r:r["fecha"])
+    pasos=[]
+    for r in urgentes:
+        pasos.append((0 if r["margen"]<=0 else 2,tr(r["t"],r["en"]),
+            r["fecha"].strftime("%d/%m/%Y")+" · "+tr(r["ayuda"],r["tip"]),tr("Abrir checklist","Open checklist"),5,5))
+    for estado,tema,dato,paso,i,j in filas:
+        if estado!="ok":
+            pasos.append(({"riesgo":1,"revisar":3,"pendiente":4}[estado],tema,dato,paso,i,j))
+    return sorted(pasos,key=lambda t:t[0])
+
+
+def ventanas78(p,cal,hoy):
+    fecha=date.fromisoformat(p["fecha"])
+    if not p["confirmado"] or fecha<hoy: return [],None
+    v=p["v4"]
+    puntos=ventana_wl_6p(p,hoy)
+    ritmo=None
+    if len(puntos)>=2 and (hoy-puntos[-1][0]).days<=7 and puntos[-1][1]==p["wishlists"]:
+        ritmo=(puntos[-1][1]-puntos[0][1])/(puntos[-1][0]-puntos[0][0]).days
+    tags=set(p["etiquetas"])-BASIC41
+    valido=bool(tags) and not cal.empty and {"fecha_prevista","tags","app_id"}<=set(cal)
+    if valido:
+        df=cal[["fecha_prevista","tags","app_id"]].copy()
+        df["dia"]=pd.to_datetime(df.fecha_prevista,errors="coerce",utc=True).dt.normalize()
+        df=df.dropna(subset=["dia","app_id"])
+        df["tags"]=df.tags.map(normal41)
+        valido=not df.empty and tags.issubset({t for ts in df.tags for t in ts})
+    filas=[]
+    for extra in (0,7,14,28):
+        d=fecha+timedelta(days=extra)
+        dias=(d-hoy).days
+        caja=round(v["cash"]+(v["inflow"]-v["burn"])*dias/30,2) if v["burn"]>0 else None
+        wl=max(0,round(p["wishlists"]+ritmo*dias)) if ritmo is not None else (p["wishlists"] if not dias else None)
+        directos=None
+        if valido:
+            ini=pd.Timestamp(d-timedelta(days=7),tz="UTC")
+            fin=pd.Timestamp(d+timedelta(days=7),tz="UTC")
+            zona=df[df.dia.between(ini,fin)]
+            if df.dia.min()<=ini and df.dia.max()>=fin and all(set(t)-BASIC41 for t in zona.tags):
+                directos=zona.loc[zona.tags.map(lambda t:afinidad41(tags,t)[0]=="Directa").astype(bool),"app_id"].nunique()
+        filas.append(dict(fecha=d,extra=extra,caja=caja,wl=wl,directos=directos))
+    return filas,ritmo
+
+
+def lectura78(p,filas):
+    # Se muestra la alternativa más próxima que cubre la meta sin agotar la caja.
+    base=filas[0]
+    if base["caja"] is not None and base["caja"]<0:
+        return tr("La caja estimada ya es negativa en la fecha prevista. Revisa los gastos y la financiación antes de mover el estreno.",
+                  "Projected cash is already negative on release day. Review spending and funding before moving the date.")
+    if base["wl"] is None or base["caja"] is None:
+        return tr("Completa los datos de captación y tesorería antes de comparar el margen de un retraso.",
+                  "Complete wishlist and cash data before evaluating a delay.")
+    if base["wl"]>=p["objetivo"]:
+        return tr("Al ritmo registrado, la fecha prevista cubre la meta de wishlists. Revisa hitos y competencia antes de decidir.",
+                  "At the recorded pace the planned date meets your wishlist goal. Check milestones and competition before deciding.")
+    for x in filas[1:]:
+        if x["wl"] is not None and x["wl"]>=p["objetivo"] and x["caja"]>0:
+            return tr(f"+{x['extra']} días es la primera alternativa estudiada que alcanza la meta con caja positiva. Contrasta los estrenos cercanos.",
+                      f"+{x['extra']} days is the first tested alternative meeting the target with positive cash. Check nearby releases.")
+    if any(x["wl"] is None for x in filas):
+        return tr("Falta ritmo reciente para calcular las alternativas.","A recent growth rate is needed to evaluate alternatives.")
+    return tr("Ninguna de las tres alternativas alcanza la meta con caja positiva. Revisa la captación y los gastos.",
+              "None of the three alternatives reaches the goal with positive cash. Review acquisition and spending.")
+
+
+def balance78(p,filas,hoy,cal):
+    pasos=prioridades78(p,filas,hoy)
+    escenarios,ritmo=ventanas78(p,cal,hoy)
+    if not escenarios: return
+    uid=p["v4"]["uid"]
+    resumen=[tr("Revisión del lanzamiento","Launch review")+" · "+p["nombre"]+" · "+str(hoy)+(" · DEMO" if DEMO else "")]
+    etiquetas=tr(["Vencido o para hoy","Riesgo","Esta semana","Revisar","Por medir"],
+                 ["Due or late","Risk","This week","Review","Missing data"])
+    for n,(tipo,tema,dato,paso,i,j) in enumerate(pasos):
+        resumen.append(f"{n+1}. {etiquetas[tipo]} · {tema} · {dato} · {paso}")
+        if 0<n<3:
+            a,b=st.columns([2.6,1],vertical_alignment="center")
+            a.markdown(f"**{n+1}. {tema}**")
+            a.caption(dato)
+            enlace5(b,i,j,"paso78_"+str(n),paso)
+    if not pasos:
+        resumen.append(tr("Sin incidencias en los controles disponibles.","No issues detected in available checks."))
+    columnas=tr(["Estreno","Cambio","Caja €","Wishlists","Rivales ±7 d"],["Release","Shift","Cash €","Wishlists","Peers ±7d"])
+    tabla=[]
+    for x in escenarios:
+        fila=[x["fecha"].strftime("%d/%m/%Y"),f"+{x['extra']} d" if x["extra"] else tr("Actual","Current")]
+        for k in ("caja","wl","directos"):
+            n=x[k]
+            fila.append("—" if n is None else (f"{n:,.2f}" if k=="caja" else f"{n:,}"))
+        tabla.append(fila)
+    consejo=lectura78(p,escenarios)
+    st.write(consejo)
+    st.dataframe(pd.DataFrame(tabla,columns=columnas),hide_index=True,width="stretch")
+    v=p["v4"]
+    cadencia="—" if ritmo is None else f"{ritmo:+.2f}"
+    cifras=tr(f"Meta {p['objetivo']:,} · {cadencia} wishlists/día · Caja inicial {v['cash']:,} € · Entradas {v['inflow']:,} €/mes · Gastos {v['burn']:,} €/mes.",
+              f"Goal {p['objetivo']:,} · {cadencia} wishlists/day · Starting cash €{v['cash']:,} · Inflow €{v['inflow']:,}/month · Spend €{v['burn']:,}/month.")
+    metodo=tr("Simulación con flujos constantes y meses de 30 días. Hace falta gasto registrado y dos mediciones de wishlists en 30 días, la última de hace 7 días como máximo y coherente con la ficha. El guion indica datos insuficientes. Solo se cuentan rivales directos con fechas y etiquetas suficientes. Cero significa que no hay coincidencias registradas. La fecha del proyecto se mantiene.",
+              "Constant cash flows and 30-day months. Requires recorded spend and two wishlist readings within 30 days, latest within 7 days and matching the project. A dash means insufficient data. Direct peers require date and tag coverage. Zero means no recorded matches. Project dates stay unchanged.")
+    st.caption(cifras)
+    st.caption(metodo)
+    resumen.extend(["",consejo," · ".join(columnas),*[" · ".join(r) for r in tabla],cifras,metodo])
+    informe="\n".join(resumen)
+    a,b=st.columns(2)
+    if a.button(tr("Guardar en Informes","Save to Reports"),key="save78_"+uid,disabled=lectura66(p) or informe in p["informes"]) and not lectura66(p):
+        if informe not in p["informes"]: p["informes"].append(informe)
+        st.success(tr("Revisión guardada.","Review saved."))
+    b.download_button(tr("Descargar revisión","Download review"),informe.encode("utf-8"),f"revision-{hoy}.txt","text/plain",key="txt78_"+uid)
+
+
 def panel54(p,filas):
     estados={"riesgo":tr("🔴 Riesgo","🔴 Risk"),"revisar":tr("🟠 Revisar","🟠 Review"),
              "pendiente":tr("⚪ Por medir","⚪ Missing data"),"ok":tr("🟢 En línea","🟢 On track")}
@@ -7342,9 +7458,23 @@ def panel54(p,filas):
         st.markdown("#### "+tr("Diagnóstico de viabilidad","Viability check"))
         st.caption(tr(f"Riesgos · {n}   /   Por revisar · {sum(r[0]=='revisar' for r in filas)}   /   Por medir · {pendientes}",
                       f"Risks · {n}   /   Review · {sum(r[0]=='revisar' for r in filas)}   /   Missing data · {pendientes}"))
-        fila(filas[0],0)
+        hoy=date.today()
+        previa=date.fromisoformat(p["fecha"])>=hoy
+        pendientes78=prioridades78(p,filas,hoy) if previa else []
+        if pendientes78:
+            nivel,tema,dato,paso,i,k=pendientes78[0]
+            a,b=st.columns([2.6,1],vertical_alignment="center")
+            a.markdown("**"+tr("Primero · ","First · ")+tema+"**")
+            a.write(dato)
+            enlace5(b,i,k,"primero78",paso,True)
+        else:
+            fila(filas[0],0)
+        if previa:
+            with st.expander(tr("¿Qué me falta para lanzar?","What is left before launch?"),key="abrir78_"+p["v4"]["uid"],on_change="rerun") as panel:
+                if panel.open:
+                    balance78(p,filas,hoy,df_cal)
         with st.expander(tr("Ver el resto y cómo se calcula","Other checks and method"),expanded=avanzado5):
-            for j,r in enumerate(filas[1:],1):
+            for j,r in enumerate(filas if pendientes78 else filas[1:],1):
                 fila(r,j)
             st.caption(tr("Datos del proyecto y calendario disponible. La caja supone flujos constantes. El ritmo usa hasta 30 días y una última toma de hace 7 días como máximo. Una coincidencia directa comparte al menos dos tercios de las etiquetas específicas. Al llegar la fecha prevista se omiten captación y competencia previa. Estas comprobaciones no predicen ventas.",
                           "Uses project data and available calendar. Cash flows are constant. Growth uses up to 30 days with a reading within 7 days. Direct matches share at least two thirds of specific tags. Pre-launch growth and competition are omitted after the planned date. These checks do not predict sales."))
