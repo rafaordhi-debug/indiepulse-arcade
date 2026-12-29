@@ -1,4 +1,4 @@
-APP_VERSION = "7.8"  # INDIEPULSE · streamlit run app.py | python app.py --sync
+APP_VERSION = "7.9"  # INDIEPULSE · streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -4687,7 +4687,8 @@ def evaluar71(ficha, catalogo, pulso, ahora, demo=False):
         "Sin horizonte anual. Las reseñas aproximan demanda. Twitch mide una captura, no viralidad futura. "
         "La confianza describe cantidad, actualidad y cobertura de los datos. El índice es orientativo y no estima probabilidad de éxito.")
     return dict(n=n,filas=filas[:10],puntos=puntos,nota=nota,confianza=confianza,veredicto=veredicto,acciones=acciones,
-        cifras=cifras,metodo=metodos,precio=mediana(pvp),frescos=frescos,umbral=umbral)
+        cifras=cifras,metodo=metodos,precio=mediana(pvp),frescos=frescos,umbral=umbral,
+        pagos79=len(pvp),banda79=tuple(pd.Series(pvp).quantile([.25,.75])) if len(pvp)>=5 else None)
 
 
 def texto71(p,d,fecha,demo):
@@ -5870,6 +5871,173 @@ def month4(p,cal,eventos,hoy):
             recargar4()
 
 
+def sugerir79(texto,disponibles):
+    # Solo se proponen términos que tienen juegos en el catálogo.
+    def limpio(x):
+        return " ".join(re.findall(r"[a-z0-9]+",normal_texto5(x)))
+    frase=" "+limpio(texto)+" "
+    alias={**ALIAS41,"cooperativa":"Co-op","cooperativos":"Co-op","sobrevivir":"Survival",
+           "supervivencia":"Survival","acertijos":"Puzzle","puzles":"Puzzle","rompecabezas":"Puzzle",
+           "construccion de mazos":"Deckbuilding","sigilo":"Stealth","exploracion":"Exploration",
+           "gestion":"Management","comedia":"Comedy","plataformas":"Platformer","mundo abierto":"Open World",
+           "terror de supervivencia":"Survival Horror"}
+    candidatos=set()
+    for t in disponibles:
+        if len(t)>=3 and " "+limpio(t)+" " in frase: candidatos.add(t)
+    for k,t in alias.items():
+        if " "+limpio(k)+" " in frase: candidatos.add(t)
+    return sorted((candidatos & set(disponibles))-{"Indie"},key=lambda t:(t in BASIC41,-len(t),t))[:5]
+
+
+def personal79(p,meses,coste):
+    esfuerzo=p["equipo"]*meses
+    margen=p["presupuesto"]-esfuerzo*coste if coste else None
+    return esfuerzo,margen
+
+
+def diagnostico79(idea,cat,pulso,ahora,meses,coste,demo):
+    df=solo_juegos(cat,"nombre")
+    d=evaluar71(idea,df,pulso,ahora,demo)
+    esfuerzo,margen=personal79(idea,meses,coste)
+    d.update(esfuerzo=esfuerzo,margen=margen,meses=meses,coste=coste)
+    if "error" in d: return d
+    if not idea["precio"]:
+        d["acciones"][0]="Elige un modelo de monetización y valida la retención antes de calcular ingresos."
+    if margen is not None and margen<0:
+        d["veredicto"]="Reducir alcance antes de producir"
+        d["acciones"].insert(0,f"El personal supera el presupuesto en {-margen:,} €. Prueba un prototipo más corto o revisa el coste mensual.")
+    elif margen==0:
+        d["veredicto"]="Revisar el presupuesto de producción"
+        d["acciones"].insert(0,"El personal consume todo el presupuesto. Reserva margen para herramientas, pruebas y lanzamiento.")
+    elif d["nota"] is not None and margen is None:
+        d["acciones"].insert(0,"Introduce el coste mensual por persona para comprobar si el equipo cabe en el presupuesto.")
+    return d
+
+
+def detalle79(idea,d):
+    lineas=[f"Equipo · {idea['equipo']} personas × {d['meses']} meses · {d['esfuerzo']} meses-persona"]
+    if d["margen"] is not None:
+        lineas.append(f"Personal · {d['coste']:,} €/persona al mes · {d['coste']*d['esfuerzo']:,} € en total · saldo {d['margen']:+,} € antes de otros gastos.")
+    else:
+        lineas.append("Coste de personal sin medir. El equipo y los gastos adicionales quedan fuera de la nota de mercado.")
+    if "error" in d: return lineas
+    if not idea["precio"]:
+        lineas.append("Juego gratuito. No se recomienda un PVP ni se evalúa recuperación por ventas de copias.")
+    elif d["banda79"]:
+        a,b=d["banda79"]
+        lineas.append(f"PVP para probar · {d['precio']:.2f} € · mitad central {a:.2f}–{b:.2f} € ({d['pagos79']} juegos de pago).")
+        if not a<=idea["precio"]<=b:
+            lineas.append("Tu PVP cae fuera del tramo central. Prueba la disposición a pagar antes de cambiarlo.")
+    else:
+        lineas.append("Sin cinco precios de pago comparables para orientar el PVP.")
+    lineas.append("Los precios observados pueden incluir descuentos. Las coincidencias de etiquetas no miden la originalidad de una mecánica.")
+    return lineas
+
+
+def demandas79(d,idioma,hoy,demo):
+    juegos=[(int(x["id"]),x["juego"]) for x in d["filas"][:3]]
+    series,errores,rangos=recoger72(juegos,idioma,30,hoy,demo)
+    _,pruebas,_,_=analizar72(series)
+    hallazgos=recurrentes74(series,pruebas)
+    validos=sum(all(len(g or [])>=10 for g in grupos) for _,grupos in series.values())
+    lineas=[("DEMO · " if demo else "Steam · ")+idioma+" · "+rangos[1]+" → "+rangos[0]+" UTC",
+            f"{validos}/{len(juegos)} juegos con diez o más textos por periodo. Hasta 100 textos por juego y periodo."]
+    if hallazgos:
+        for h in hallazgos[:3]:
+            lineas.extend([pista74(h),"Prueba sugerida · "+temas72()[h[0]][1]])
+    elif validos<2:
+        lineas.append("Faltan dos juegos con suficientes textos en ambos periodos. Prueba otro idioma.")
+    else:
+        lineas.append("Sin patrones compartidos con este criterio. No descarta necesidades sin cubrir.")
+    lineas+=errores+["Coincidencias por palabras clave en español e inglés. Al menos dos reseñas con señales por periodo en cada uno de dos o más juegos. Verifica los extractos antes de decidir."]
+    muestras=[]
+    for tema,detalle in hallazgos[:3]:
+        for nombre,*_ in detalle:
+            fila=next((x for x in pruebas if x["Tema"]==tema and x["Juego"]==nombre and x["Periodo"]=="Actual" and any(k in x["Señales"] for k in ("Problema","Petición","Abandono"))),None)
+            if fila: muestras.append({k:fila[k] for k in ("Juego","Tema","Fecha","Extracto")})
+    return lineas,muestras
+
+
+def panel79(p):
+    uid=p["v4"]["uid"]
+    k="idea79_"+uid
+    hoy=datetime.now(timezone.utc).date()
+    disponibles=sorted(t for t,n in conteo_cat41.items() if n and t!="Indie")
+    st.markdown("#### "+tr("Validador de ideas","Idea validator"))
+    texto=st.text_area(tr("Describe tu juego","Describe your game"),value=p["concepto"],key=k+"text",max_chars=4000,
+        placeholder=tr("Terror cooperativo para cuatro jugadores. Las criaturas reaccionan al sonido.","Four-player co-op horror. Creatures react to sound."))
+    sugeridas=sugerir79(texto,disponibles)
+    clave=k+"tags"
+    if clave not in st.session_state or st.session_state.get(k+"last")!=texto:
+        st.session_state[k+"last"]=texto
+        st.session_state[clave]=sugeridas or ([t for t in p["etiquetas"] if t in disponibles][:5] if texto==p["concepto"] else [])
+    elif any(t not in disponibles for t in st.session_state[clave]):
+        st.session_state[clave]=[t for t in st.session_state[clave] if t in disponibles]
+    tags=st.multiselect(tr("Etiquetas detectadas · revisa hasta cinco","Detected tags · review up to five"),disponibles,key=clave,max_selections=5)
+    st.caption(tr("El texto sugiere etiquetas mediante palabras clave. El análisis usa tu selección y los supuestos de producción. Puedes probar otra idea sin modificar la ficha.",
+                  "Keywords suggest tags. The assessment uses your selection and production assumptions. Your project stays unchanged."))
+    with st.expander(tr("Precio, presupuesto y equipo","Price, budget and team")):
+        nombre=st.text_input(tr("Nombre provisional","Working title"),value=p["nombre"],key=k+"name",max_chars=100)
+        a,b=st.columns(2)
+        precio=a.number_input(tr("PVP por copia (€)","Unit price (€)"),0.,value=float(p["precio"]),key=k+"price")
+        presupuesto=b.number_input(tr("Presupuesto total (€)","Total budget (€)"),0,10**10,value=p["presupuesto"],key=k+"budget")
+        a,b,c=st.columns(3)
+        equipo=a.number_input(tr("Personas","People"),1,10**10,value=p["equipo"],key=k+"team")
+        meses=b.number_input(tr("Meses","Months"),1,10**10,value=max(1,p["v4"]["months"]),key=k+"months")
+        coste=c.number_input(tr("€/persona al mes","€/person per month"),0,10**8,value=0,help=tr("Cero deja el coste sin evaluar.","Zero skips the cost check."),key=k+"cost")
+    st.caption(f"{precio:.2f} €/u · {presupuesto:,} € · {equipo} × {meses} "+tr("meses","months"))
+    idea=dict(nombre=nombre.strip(),concepto=texto.strip(),etiquetas=list(tags),precio=precio,presupuesto=presupuesto,equipo=equipo)
+    firma=(idea,meses,coste,DEMO,hoy)
+    if st.button(tr("Validar idea","Validate idea"),type="primary",key=k+"run"):
+        st.session_state.pop(k+"reviews",None)
+        st.session_state.pop(k+"result",None)
+        if not all([idea["nombre"],idea["concepto"],tags]):
+            st.info(tr("Completa el nombre, el concepto y al menos una etiqueta del catálogo.","Enter a title, concept and at least one catalog tag."))
+            return
+        d=diagnostico79(idea,df_cat,df_pulso,datetime.now(timezone.utc),meses,coste,DEMO)
+        st.session_state[k+"result"]=(firma,d)
+    previo,d=st.session_state.get(k+"result",(None,None))
+    if previo!=firma:
+        if previo: st.caption(tr("Los datos han cambiado. Vuelve a validar la idea.","Inputs changed. Validate again."))
+        return
+    if DEMO: st.caption("DEMO · Datos simulados")
+    extras=detalle79(idea,d)
+    if "error" in d:
+        st.info(d["error"])
+        st.text("\n".join(extras))
+        return
+    nota=str(d["nota"])+"/100" if d["nota"] is not None else tr("Pendiente","Pending")
+    st.markdown(f"**{d['veredicto']}**")
+    st.caption(f"IndiePulse Score · {nota}  /  Confianza {d['confianza']}  /  {d['n']} comparables")
+    st.text(d["acciones"][0])
+    with st.expander(tr("Indicadores, precio y riesgos","Indicators, price and risks")):
+        st.dataframe(pd.DataFrame([{"Indicador":x,"Puntos":"—" if n is None else str(n),"Evidencia":s} for x,(n,s) in d["puntos"].items()]),hide_index=True,width="stretch")
+        for t in extras+d["cifras"]+d["acciones"][1:]: st.text(t)
+        st.caption(d["metodo"]+" La viabilidad de personal se comprueba por separado y puede cambiar la recomendación.")
+    informe=texto71(idea,d,str(hoy),DEMO)+"\n"+"\n".join(extras)
+    with st.expander(tr("Competidores y necesidades de jugadores","Competitors and player needs")):
+        st.dataframe(pd.DataFrame([{"Juego":x["juego"],"En común":", ".join(x["comunes"]),"Reseñas":x["resenas"],"PVP €":x["precio"],"Twitch":x["twitch"],
+            "Steam":None if DEMO else "https://store.steampowered.com/app/"+x["id"]+"/"} for x in d["filas"]]),hide_index=True,width="stretch",column_config={"Steam":st.column_config.LinkColumn(display_text="Steam ↗")})
+        if len(d["filas"])>=2:
+            idioma=st.selectbox(tr("Idioma de las reseñas","Review language"),["english","spanish","all"],format_func=lambda x:{"english":"English","spanish":"Español","all":"Todos / All"}[x],key=k+"lang")
+            if st.button(tr("Cruzar reseñas de los primeros referentes","Check top peers' reviews"),key=k+"read"):
+                with st.spinner(tr("Revisando dos periodos de 30 días…","Checking two 30-day periods…")):
+                    st.session_state[k+"reviews"]=(idioma,demandas79(d,idioma,hoy,DEMO))
+            anterior,h=st.session_state.get(k+"reviews",(None,None))
+            if anterior==idioma:
+                lineas,muestras=h
+                informe+="\n"+"\n".join(lineas)
+                st.text("\n".join(lineas))
+                if muestras: st.dataframe(pd.DataFrame(muestras),hide_index=True,width="stretch")
+        else: st.caption(tr("Se necesitan dos referentes para cruzar reseñas.","Two peers are required to compare reviews."))
+    a,b=st.columns(2)
+    a.download_button(tr("Descargar diagnóstico","Download review"),informe,"idea.txt",key=k+"txt")
+    if b.button(tr("Guardar en Informes","Save to Reports"),key=k+"save",disabled=lectura66(p) or informe in p["informes"] or len(informe)>50000) and not lectura66(p):
+        if informe not in p["informes"]: p["informes"].append(informe)
+        st.success(tr("Guardado en Informes del proyecto activo.","Saved to active project reports."))
+    if len(informe)>50000: st.caption("Informe demasiado largo para guardar. Descarga el TXT.")
+
+
 def mercado4(p):
     with tabs2[0]:
         with st.expander(tr("Tamaño del mercado y concentración","Market size and concentration"),expanded=avanzado5):
@@ -5904,7 +6072,9 @@ def mercado4(p):
                     sin_hist()
             st.caption("Demanda aproximada por jugadores. Compara los extremos del periodo con tolerancia del 10 %. Una variación de cobertura puede afectar al resultado.")
     with tabs2[4]:
-        with st.expander(tr("Laboratorio de ideas","Idea lab"),expanded=True):
+        if not tabs2[4].open: return
+        panel79(p)
+        with st.expander(tr("Laboratorio de ideas","Idea lab"),expanded=False):
             estilo=st.text_input(tr("Estilo, motor y plataforma","Style, engine and platform"),"Pixel art · Godot · Steam")
             if st.button(tr("Generar cinco propuestas","Generate five ideas")):
                 muestra=df.explode("tags").dropna(subset=["tags"])
@@ -8347,7 +8517,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,1):"steam review intelligence opiniones reviews reseñas", (1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"game validation validar idea titulo concepto presupuesto equipo fecha crear juego importar", (5,8):"studio manager estudio cartera proyectos recursos calendario conjunto inversion prioridades roi capacidad equipo conflictos asignaciones portfolio",(5,2):"simulador empresarial contratacion retraso marketing publisher anticipo flujo caja escenarios personal runway studio simulator cash flow",(5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,0):"marketing manager campanas roi coste wishlist gasto rentabilidad atribucion",(7,1):"crm marketing manager contactos streamers directorio claves creadores influencers recordatorios seguimiento correo inventario steam",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
+    sinonimos={(1,1):"steam review intelligence opiniones reviews reseñas", (1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,4):"validador validar idea concepto game idea validator indiePulse score", (2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"game validation validar idea titulo concepto presupuesto equipo fecha crear juego importar", (5,8):"studio manager estudio cartera proyectos recursos calendario conjunto inversion prioridades roi capacidad equipo conflictos asignaciones portfolio",(5,2):"simulador empresarial contratacion retraso marketing publisher anticipo flujo caja escenarios personal runway studio simulator cash flow",(5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,0):"marketing manager campanas roi coste wishlist gasto rentabilidad atribucion",(7,1):"crm marketing manager contactos streamers directorio claves creadores influencers recordatorios seguimiento correo inventario steam",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
     opciones=list(dict.fromkeys(buscar60(q,sinonimos)))
     if not q:
         st.caption(tr("Fija tus herramientas en Inicio → Personalizar inicio. Busca también por AppID.",
