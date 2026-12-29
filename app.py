@@ -9828,4 +9828,4 @@ elif seccion == "4P // RADAR VIVO":
 
 if persistir4() and st.session_state.get("ready4"):
     if st.session_state.roles4.get(proyecto["v4"]["uid"])!="read":
-        st.sidebar.caption(tr("✓ Cambios guardados","✓ Saved"))
+        st.sidebar.caption(tr("✓ Cambios guardados","✓ Saved")) 
