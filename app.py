@@ -1,4 +1,4 @@
-# INDIEPULSE V7.3. streamlit run app.py | python app.py --sync
+# INDIEPULSE V7.4. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -2492,6 +2492,96 @@ def sin_hist():
                   "There are not enough measurements for this view yet."))
 
 
+def pares74(cat,nombre,tags,precio):
+    # Misma base de comparación para VS y la sensibilidad comercial.
+    objetivo=set(normal41(tags))-{"Indie"}
+    if not objetivo or cat.empty:
+        return pd.DataFrame()
+    df=solo_juegos(cat,"nombre").dropna(subset=["nombre","app_id"]).copy()
+    df=df[df.nombre.str.strip().str.casefold()!=nombre.strip().casefold()].copy()
+    df["precio_eur"]=pd.to_numeric(df.precio_eur,errors="coerce")
+    df["total_resenas"]=pd.to_numeric(df.total_resenas,errors="coerce")
+    df=df[np.isfinite(df.precio_eur)&df.precio_eur.ge(0)&np.isfinite(df.total_resenas)&df.total_resenas.ge(0)].copy()
+    df=df[df.precio_eur.between(precio*.5,precio*2)].copy()
+    if df.empty: return df
+    df["tags"]=df.tags.map(normal41)
+    foco=objetivo-BASIC41 or objetivo
+    df=df[df.tags.map(lambda t:len(foco.intersection(t))>=math.ceil(len(foco)*.5))].copy()
+    if df.empty: return df
+    df=df.drop_duplicates("app_id").drop_duplicates("nombre").sort_values("app_id")
+    return similares(df,objetivo,precio)
+
+
+def curva74(df,mult,neto,meta):
+    if len(df)<5 or neto<=0: return []
+    filas=[]
+    for q in (.25,.50,.75):
+        n=float(df.total_resenas.quantile(q))
+        copias=round(n*mult)
+        filas.append((int(100*q),round(n,1),copias,round(float(neto*copias),2),round(float(neto*copias-meta),2)))
+    return filas
+
+
+def comercial74(p,tags,precio,mult,neto,meta):
+    with st.expander(tr("Escenarios según competidores","Peer-based scenarios")):
+        df=pares74(df_cat,p["nombre"],tags,precio)
+        filas=curva74(df,mult,neto,meta)
+        if not filas:
+            st.caption(tr(f"{len(df)} referentes. Se necesitan cinco juegos de pago con etiquetas afines y precios entre la mitad y el doble de tu PVP. Revisa las etiquetas del simulador.",
+                          f"{len(df)} peers. At least five similar paid games within 0.5–2× your price are needed. Check simulator tags."))
+            return
+        st.caption(tr("Reseñas acumuladas del catálogo. Los juegos tienen edades distintas. No es una previsión anual ni una probabilidad de éxito.",
+                      "Lifetime reviews across games of different ages. These are neither annual forecasts nor success probabilities."))
+        st.markdown(tr("**Escenario central**","**Central scenario**")+f" · {filas[1][2]:,} "+tr("copias estimadas","estimated copies")+f" · {filas[1][-1]:+,.2f} € "+tr("frente al objetivo","vs target"))
+        cols=tr(["Escenario","Reseñas","Copias est.","Neto est. €","Sobre objetivo €"],["Scenario","Reviews","Est. units","Est. net €","Vs target €"])
+        labels=tr(["Prudente","Central","Optimista"],["Low","Central","High"])
+        tabla=pd.DataFrame([[l+f" · P{r[0]}",*r[1:]] for l,r in zip(labels,filas)],columns=cols)
+        st.dataframe(tabla,hide_index=True,width="stretch")
+        st.caption(tr("Supuestos de VS y del simulador","VS and simulator assumptions")+f" · {int(mult)}× "+tr("copias por reseña","copies per review")+f" · {float(neto):.2f} €/u · "+tr("objetivo","target")+f" {meta:,} € · "+tr("sin devoluciones ni publisher","before refunds and publisher share"))
+        st.caption(("DEMO · " if DEMO else "")+tr("Referentes y reseñas","Peers and reviews")+" · "+", ".join(f"{r.nombre} ({int(r.total_resenas)})" for r in df.itertuples()))
+
+
+def recurrentes74(series,pruebas):
+    # Se exige evidencia en ambos periodos dentro de los mismos juegos.
+    validos={aid for aid,(_,grupos) in series.items() if all(len(g or [])>=10 for g in grupos)}
+    conteo={}
+    for x in pruebas:
+        if x["AppID"] not in validos or not any(m in x["Señales"] for m in ("Problema","Petición","Abandono")):
+            continue
+        k=(x["Tema"],x["AppID"],x["Periodo"])
+        conteo.setdefault(k,set()).add(x["Ref"])
+    salida=[]
+    for tema in sorted({k[0] for k in conteo}):
+        detalle=[]
+        for aid,(nombre,grupos) in series.items():
+            n,m=[len(conteo.get((tema,aid,per),())) for per in ("Actual","Anterior")]
+            if n>=2 and m>=2:
+                detalle.append((nombre,n,len(grupos[0]),m,len(grupos[1])))
+        if len(detalle)>=2:
+            salida.append((tema,detalle))
+    return sorted(salida,key=lambda x:(-len(x[1]),-sum(r[1] for r in x[1]),x[0]))
+
+
+def pista74(datos):
+    tema,detalle=datos
+    return tr("Posible carencia recurrente","Possible recurring gap")+" · "+tema+" · "+tr("anterior → actual","previous → current")+" · "+" · ".join(f"{j} ({m}/{b} → {n}/{a})" for j,n,a,m,b in detalle)
+
+
+def pulso74(hist,hoy,r):
+    # Comparar dos ventanas adyacentes usando los mismos controles de cobertura.
+    semana=ventanas64(hist,hoy,7).get(r["tag"])
+    if not semana:
+        return tr("Faltan datos para comparar las dos últimas semanas.","Insufficient data for a week-over-week comparison.")
+    cambio=semana["intensidad"]
+    if not r["valida"] or semana["oferta"]< -10:
+        msg=tr("Revisa la concentración y la cobertura antes de priorizar.","Check concentration and coverage first.")
+    elif cambio>0 and semana["crece"]>0:
+        msg=tr("El crecimiento continúa. Contrasta las peticiones de los jugadores.","Growth continues. Check player requests.")
+    else:
+        msg=tr("El crecimiento no se confirma esta semana. Comprueba el próximo corte.","Growth is unconfirmed this week. Check the next update.")
+    return msg+" "+tr("Jugadores por juego","Players per game")+f" {cambio:+.1f} % "+tr("frente a la semana anterior","vs previous week")+f" ({semana['cobertura']})."
+
+
 def buscar_similares():
     with st.expander(tr("🎯 Encontrar mis 10 competidores","🎯 Find my 10 competitors"),expanded=avanzado5):
         a,b=st.columns([3,1])
@@ -2502,6 +2592,13 @@ def buscar_similares():
         if not tags:
             st.caption(tr("Selecciona al menos una etiqueta para ver coincidencias.","Choose at least one tag."))
             return
+        pares=pares74(df_cat,proyecto["nombre"],tags,precio)
+        if not pares.empty:
+            trio=pares.head(3).nombre.tolist()
+            st.caption(tr("Selección por etiquetas y precio","Matched by tags and price")+" · "+" · ".join(trio))
+            if st.button(tr("Comparar esta selección","Compare these games"),key="pares74"):
+                st.session_state["comp_sel_catalogo"]=trio
+                st.session_state["comp_juego_extra"]=""
         top=similares(df_cat,tags,precio)
         if top.empty:
             return
@@ -2677,6 +2774,8 @@ def informe72(p,datos,idioma,demo):
         if r["Señales"]:
             lineas.append("Señales por muestra · "+r["Referentes"])
             lineas.append("Prueba propuesta · "+r["Prueba"])
+    for hallazgo in recurrentes74(series,pruebas):
+        lineas.append(pista74(hallazgo))
     return "\n".join(lineas),resumen,pruebas,ranking,cubiertos
 
 
@@ -2713,7 +2812,10 @@ def panel72(p,juegos):
         st.info("Sin textos actuales para priorizar. Prueba otro idioma o amplía el periodo. Si aparece HTTP 429, espera antes de repetir.")
         if not pruebas: return
     if ranking:
-        principal=ranking[0]
+        repetidas=recurrentes74(series,pruebas)
+        principal=next((x for x in ranking if repetidas and x["Tema"]==repetidas[0][0]),ranking[0])
+        if repetidas:
+            st.caption(pista74(repetidas[0]))
         if principal["Señales"]:
             st.markdown("**Primera prueba · "+principal["Tema"]+"**")
             st.write(principal["Prueba"])
@@ -2721,7 +2823,13 @@ def panel72(p,juegos):
         else:
             st.info("No se detectaron peticiones, problemas o abandonos vinculados a los temas. Revisa las menciones y los elogios.")
         tabla=pd.DataFrame(ranking)
-        st.dataframe(tabla.drop(columns=["Prueba","Referentes"]),width="stretch",hide_index=True)
+        with st.expander(tr("Señales por tema y recurrencia","Signals and recurrence by topic")):
+            st.caption(tr("Una carencia recurrente exige dos o más reseñas con señales por periodo en cada uno de al menos dos juegos, con diez textos por periodo y juego. Comprueba los extractos. Es una hipótesis.",
+                          "Recurring gaps require two or more signals in each period for each of at least two games with ten reviews per period. Check excerpts to validate the hypothesis."))
+            for h in repetidas: st.write(pista74(h))
+            if not repetidas:
+                st.caption(tr("Sin evidencia suficiente de recurrencia compartida.","Insufficient evidence of shared recurrence."))
+            st.dataframe(tabla.drop(columns=["Prueba","Referentes"]),width="stretch",hide_index=True)
         positivos=sorted((r for r in ranking if r["Elogios"]),key=lambda r:-r["Elogios"])
         if positivos and principal["Señales"] and principal["Juegos"]>=2:
             fortaleza=next((x for x in positivos if x["Tema"]!=principal["Tema"]),None)
@@ -2977,7 +3085,7 @@ def nichos_v3():
 
 def ventanas64(hist,hoy,dias):
     """Dos semanas de observaciones diarias cerradas en UTC, sin interpolar."""
-    if dias not in (30,90) or hist.empty or not {"dia","etiqueta","juegos","jugadores"}<=set(hist):
+    if dias not in (7,30,90) or hist.empty or not {"dia","etiqueta","juegos","jugadores"}<=set(hist):
         return {}
     h=hist[["dia","etiqueta","juegos","jugadores"]].copy()
     h["dia"]=pd.to_datetime(h.dia,errors="coerce",utc=True).dt.normalize()
@@ -3145,8 +3253,9 @@ def detector64(p,hist,hoy,dias):
         tr("Mediana reseñas","Median reviews"):r["mediana"],"P25–P75":r["rango"],
         tr("Líder % reseñas","Leader review %"):r["lider"],tr("Estrenos 30 d","Releases 30d"):r["estrenos"],
         tr("Días","Days"):r["cobertura"]} for r in filas]).round(1)
-    st.dataframe(tabla,hide_index=True,width="stretch",height=min(350,40+36*len(tabla)))
-    st.caption(tr("Investigar exige que la actividad crezca más que el catálogo, suban los jugadores por título, el catálogo no pierda más del 10 % y el líder concentre menos del 60 % de las reseñas. Los estrenos son coincidencias registradas en los próximos 30 días. Un cero no garantiza una ventana libre.",
+    with st.expander(tr("Comparar nichos","Compare niches")+f" · {len(tabla)}"):
+        st.dataframe(tabla,hide_index=True,width="stretch",height=min(350,40+36*len(tabla)))
+        st.caption(tr("Investigar exige que la actividad crezca más que el catálogo, suban los jugadores por título, el catálogo no pierda más del 10 % y el líder concentre menos del 60 % de las reseñas. Los estrenos son coincidencias registradas en los próximos 30 días. Un cero no garantiza una ventana libre.",
                   "Investigate requires activity outpacing catalog growth, rising players per title, catalog shrinkage of at most 10% and a leader below 60% of reviews. Releases count recorded matches over the next 30 days. Zero does not guarantee a free window."))
     mapa={r["tag"]:r for r in filas}
     tag=st.selectbox(tr("Examinar oportunidad","Inspect opportunity"),list(mapa),key=f"tag64_{uid}_{dias}")
@@ -3173,8 +3282,13 @@ def detector64(p,hist,hoy,dias):
         consejo=tr("Contrasta las peticiones de jugadores en varios títulos y prueba una diferencia concreta en un prototipo.","Compare player requests across titles and test one differentiating feature in a prototype.")
     resumen.append(consejo)
     resumen.append(tr("Filtros · reseñas mínimas por mediana, máximo de títulos y crecimiento mínimo","Filters · minimum median reviews, maximum games and minimum growth")+f" · {minimo} / {limite} / {umbral} %")
-    st.text("\n".join(resumen))
-    st.caption(tr("Medianas de dos semanas de siete días completos. Precio solo para cinco o más títulos de pago. Las reseñas acumuladas aproximan interés. El catálogo incluye todos los juegos de la etiqueta, independientemente de los filtros del Explorador.",
+    pulso=pulso74(hist,hoy,r)
+    resumen.append(pulso)
+    st.markdown("**"+estado(r)+" · "+tag+"**")
+    st.write(pulso)
+    with st.expander(tr("Cifras y criterios del nicho","Niche figures and criteria")):
+        st.text("\n".join(resumen))
+        st.caption(tr("Medianas de dos semanas de siete días completos. Precio solo para cinco o más títulos de pago. Las reseñas acumuladas aproximan interés. El catálogo incluye todos los juegos de la etiqueta, independientemente de los filtros del Explorador.",
                   "Medians for two seven-day windows of complete UTC days. Price requires five paid titles. Lifetime reviews proxy interest. All games with the tag are considered independently of Explorer filters."))
     resumen+=validar64(p,tag,grupos[tag])
     informe="\n".join(resumen)
@@ -8652,6 +8766,7 @@ elif seccion == "1P // BENCHMARK":
                 if valido:
                     st.info(plan)
             if valido and precio_objetivo>0:
+                comercial74(proyecto,tags_proyecto,precio_objetivo,escenario_mult,neto70(precio_objetivo,mix,regional,iva_medio_pct),meta_presupuesto)
                 panel_pvp53(proyecto,precio_objetivo,mix,regional,iva_medio_pct,meta_presupuesto,semana,anual,unidades_previstas)
             if st.button("Guardar concepto, etiquetas y PVP en My Studio",disabled=lectura66(proyecto)):
                 aplicar56(proyecto,"Benchmark · PVP",concepto=notas_proyecto,etiquetas=list(tags_proyecto),precio=precio_objetivo)
