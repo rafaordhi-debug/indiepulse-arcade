@@ -1,4 +1,4 @@
-APP_VERSION = "7.5"  # INDIEPULSE · streamlit run app.py | python app.py --sync
+APP_VERSION = "7.6"  # INDIEPULSE · streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -458,7 +458,7 @@ def setting(k,default=""):
 def base4():
     return dict(uid=str(uuid.uuid4()),cash=0,burn=0,inflow=0,months=12,capital=0,
                 team="",usp="",audience="",ask="",pitch="",trailer="",site="",email="",
-                tasks={},decisions=[],contacts=[],campaigns=[],posts=[],rules=[],logs=[],publishers=[],videos=[],
+                tasks={},tests76=[],decisions=[],contacts=[],campaigns=[],posts=[],rules=[],logs=[],publishers=[],videos=[],
                 seen=[],checks=[],w_sales=0,w_base=0,custom=[],panels=["Estado","Misiones","Avisos","Mercado"])
 
 
@@ -540,6 +540,11 @@ def validate4(p):
         ids56.add(r["id"])
         if not all(type(r.get(k))==int and 0<=r[k]<=10**10 for k in ("wl","sales")) or type(r.get("income")) not in (int,float) or not 0<=r["income"]<=10**10:
             raise ValueError("metrics")
+    ids76=set()
+    for x in v["tests76"]:
+        validar76(x)
+        if x["id"] in ids76: raise ValueError("Duplicate test")
+        ids76.add(x["id"])
     validar66(v)
     if "gastado67" in v and (type(v["gastado67"]) not in (int,float) or not 0<=v["gastado67"]<=10**10):
         raise ValueError("gastado67")
@@ -3897,17 +3902,27 @@ def radar_v3():
                     tags=st.multiselect(tr("Afinidad por etiqueta","Tag affinity"),todas_etiquetas_global,default=[t for t in proyecto["etiquetas"] if t in todas_etiquetas_global])
                     idioma=st.selectbox(tr("Idioma preferido","Preferred language"),[""]+sorted(set(streams.idioma.dropna())-{""}))
                     ids=set(df_cat.loc[df_cat.tags.map(lambda t:bool(set(tags)&set(t))),"app_id"]) if tags else set()
-                    ranking=ranking_creadores(streams,ids,idioma)
+                    ranking=ranking_creadores(streams,ids,idioma) if ids or not tags else pd.DataFrame()
                     st.caption("Muestras de 30 días, máximo 100 canales por juego y toma. Pesos de afinidad 25 %, días 15 %, audiencia 10 %, regularidad 15 %, variedad indie 10 %, audiencia repartida 10 % e idioma 15 %.")
                     if not ranking.empty:
+                        if st.checkbox(tr("Buscar contactos nuevos por audiencia","Find new contacts by audience"),key="nuevos76"):
+                            limite=max(500,math.ceil(ranking.Media.max()))
+                            limites=st.slider(tr("Media de espectadores","Average viewers"),0,limite,(20,500),key="rango76")
+                            ranking=elegir76(proyecto,ranking,limites)
+                            if ranking.empty:
+                                st.caption(tr("Sin contactos nuevos en este rango.","No new contacts in this range."))
                         if DEMO:
                             ranking=ranking.drop(columns="Twitch")
                         st.dataframe(ranking.head(100),hide_index=True,column_config={"Twitch":st.column_config.LinkColumn()})
                         seleccion=st.multiselect(tr("Añadir a campaña","Add to campaign"),ranking.Canal.tolist())
-                        if st.button(tr("Guardar contactos","Save contacts")):
-                            for login in seleccion:
-                                proyecto["canales"].setdefault(login,ESTADOS[0])
-                            st.success("Contactos guardados en My Studio.")
+                        if seleccion:
+                            camp=proyecto["v4"]["campaigns"]
+                            destino=st.selectbox(tr("Campaña para los nuevos contactos","Campaign for new contacts"),[-1]+list(range(len(camp))),
+                                format_func=lambda i:tr("Sin asignar","Unassigned") if i<0 else f"{camp[i]['name']} · {camp[i]['date']}",key="dest76_"+proyecto["v4"]["uid"])
+                            if st.button(tr("Guardar contactos","Save contacts"),disabled=lectura66(proyecto)):
+                                n=contactar76(proyecto,seleccion,destino)
+                                st.success(tr(f"{n} contactos nuevos en Marketing → PR y claves. Se conservan las asignaciones anteriores.",
+                                              f"{n} new contacts in Marketing → PR and keys. Existing assignments are unchanged."))
                     else:
                         st.info("Sin canales afines.")
     if tabs4[3].open:
@@ -5773,7 +5788,7 @@ def operar4(p,tesoro,wishes):
         if len(serie)>1:
             serie["Cambio/día"]=serie.total.diff()/pd.to_datetime(serie.date).diff().dt.days
             serie["Pico"]=serie["Cambio/día"]>max(0,serie["Cambio/día"].median()*2)
-            acciones=v["campaigns"]+v["logs"]+v["posts"]
+            acciones=v["campaigns"]+v["logs"]+v["posts"]+agenda76(v,DEMO)
             serie["Acciones"]=serie.date.map(lambda d:", ".join(r["name"] for r in acciones if r["date"]==str(d)))
             st.dataframe(serie.iloc[::-1],hide_index=True,width="stretch")
         with st.form("conversion_"+v["uid"]):
@@ -5826,7 +5841,7 @@ def month4(p,cal,eventos,hoy):
         same=rel["Competencia"].eq("Directa")
         bosses=rel.categoria_competencia.eq("AAA / Estudio Grande").sum()
         fest=[k for k,a,b in eventos if a<=t<=b]
-        propia=[x["name"] for x in v["posts"]+v["logs"]+v["campaigns"] if x["date"]==str(d)]
+        propia=[x["name"] for x in v["posts"]+v["logs"]+v["campaigns"]+agenda76(v,DEMO) if x["date"]==str(d)]
         propia+=[k for f,k in agenda(p["fecha"]) if f==d]
         color="🔴" if bosses or same.sum()>=3 else "🟠" if len(rel) else ("🟢" if not detalle_insuficiente and t<=cal.dia.max() and t>=hoy else "⚪")
         label=f"{n} {color}"+(" 🟣" if fest else "")+(" 🔵" if propia else "")+(" ⭐" if str(d)==p["fecha"] else "")
@@ -6170,6 +6185,10 @@ def panel58(p,juegos):
                       f"Summary · {len(original)} → {len(f['resumen'])} characters. Description · {len(f['descripcion'])} characters."))
         st.text(tr("Ejemplo de estructura · «Explora la mina con tu equipo y decide cuándo volver antes de que el túnel se inunde».",
                    "Example structure · “Explore the mine with your team and decide when to turn back before the tunnel floods.”"))
+        if original and f["resumen"] and original[:500]!=f["resumen"][:500]:
+            st.button(tr("Comparar estos textos en Marketing","Compare this copy in Marketing"),key="copy76_"+uid,
+                      disabled=solo,on_click=preparar76,args=(uid,0,f["titulo"]+" · Steam",original,f["resumen"]))
+            st.caption(tr("Borrador interno con los primeros 500 caracteres de cada variante.","Internal draft with the first 500 characters of each variant."))
     acciones=acciones58(f,publica)
     with area:
         st.markdown("#### "+tr("Qué revisar primero","What to review first"))
@@ -6204,6 +6223,9 @@ def panel58(p,juegos):
             if estado==opciones[2]:
                 revision[preg]+=" · "+pruebas[j]
                 st.caption(pruebas[j])
+        st.button(tr("Probar dos inicios de tráiler en Marketing","Compare trailer openings in Marketing"),key="trailer76_"+uid,
+            disabled=solo,on_click=preparar76,args=(uid,1,p["nombre"]+" · "+tr("Tráiler","Trailer"),
+            tr("Inicio actual","Current opening"),tr("Mostrar la acción principal y su consecuencia antes del logotipo.","Show the core action and its consequence before the logo.")))
     informe=informe58(f,fuente,original,acciones,revision,rivales,scores)
     a,b,c=st.columns(3)
     if a.button(tr("Guardar auditoría","Save audit"),key="save58",disabled=solo,width="stretch"):
@@ -6456,6 +6478,140 @@ def balance66(campanas,hoy,dias):
         return r
     total=calcular({k:sum(r[k] for r in grupos.values()) for k in ("n","cost","wl","income")})
     return total,{k:calcular(r) for k,r in grupos.items()}
+
+
+def validar76(x):
+    if not isinstance(x,dict) or x.get("kind") not in ("Steam","Tráiler","Cápsula","CTA") or type(x.get("demo"))!=bool:
+        raise ValueError("experiment")
+    uuid.UUID(x["id"])
+    if not all(isinstance(x.get(k),str) and 0<len(x[k].strip())<=500 and len(x[k])<=500 for k in ("name","a","b","channel")):
+        raise ValueError("labels")
+    if x["a"].strip().casefold()==x["b"].strip().casefold() or date.fromisoformat(x["end"])<=date.fromisoformat(x["start"]):
+        raise ValueError("variants")
+    nums=x.get("counts")
+    if not isinstance(nums,list) or len(nums)!=4 or not all(type(n)==int and 0<=n<=10**9 for n in nums):
+        raise ValueError("counts")
+    if nums[1]>nums[0] or nums[3]>nums[2]: raise ValueError("conversions")
+
+
+def crear76(p,tipo,nombre,canal,a,b,inicio,fin,demo):
+    if lectura66(p): return False
+    x=dict(id=str(uuid.uuid4()),name=nombre.strip(),kind=tipo,channel=canal.strip(),a=a.strip(),b=b.strip(),
+           start=str(inicio),end=str(fin),counts=[0]*4,demo=demo)
+    validar76(x)
+    pruebas=p["v4"].setdefault("tests76",[])
+    if any(all(r[k]==x[k] for k in ("name","kind","channel","a","b","start","end","demo")) for r in pruebas):
+        return False
+    pruebas.append(x)
+    return True
+
+
+def tasas76(x):
+    validar76(x)
+    va,wa,vb,wb=x["counts"]
+    if not va or not vb: return None
+    a,b=wa/va,wb/vb
+    return 100*a,100*b,100*(b-a)
+
+
+def agenda76(v,demo):
+    return [dict(date=r[k],name=tr(es,en)+" · "+r["name"],channel=r["channel"])
+            for r in v.get("tests76",[]) if r["demo"]==demo
+            for k,es,en in (("start","Iniciar prueba","Start test"),("end","Revisar prueba","Review test"))]
+
+
+def panel76(p):
+    v=p["v4"]
+    key="prueba76_"+v["uid"]+str(DEMO)
+    solo=lectura66(p)
+    hoy=date.today()
+    pruebas=[r for r in reversed(v.get("tests76",[])) if r["demo"]==DEMO]
+    borrador=st.session_state.get(key+"draft")
+    with st.expander(tr("Comparar dos versiones","Compare two versions")+f" · {len(pruebas)}",expanded=bool(borrador)):
+        nueva=tr("Nueva prueba","New test")
+        mapa={r["id"]:r for r in pruebas}
+        sel=st.selectbox(tr("Prueba","Test"),list(mapa)+[""],index=len(mapa) if borrador else 0,
+            format_func=lambda i:mapa[i]["name"]+" · "+mapa[i]["start"] if i else nueva,key=key+str(len(mapa))+str(bool(borrador)))
+        if not sel:
+            st.caption(tr("Cambia un solo elemento. Usa la misma audiencia, canal y duración. Registra aquí los resultados de tu prueba externa.",
+                          "Change one element. Use the same audience, channel and duration. Record external results here."))
+            with st.form(key+"new"+str(bool(borrador))):
+                nombre=st.text_input(tr("Nombre de la prueba","Test name"),value=borrador[0] if borrador else "",max_chars=100)
+                a,b=st.columns(2)
+                tipo=a.selectbox(tr("Elemento","Asset"),["Steam","Tráiler","Cápsula","CTA"],index=borrador[1] if borrador else 0)
+                canal=b.selectbox(tr("Canal de origen","Traffic source"),["Steam","Twitch","YouTube","Discord","Redes","Otro"])
+                va=a.text_area(tr("A · Original","A · Original"),value=borrador[2] if borrador else "",max_chars=500)
+                vb=b.text_area(tr("B · Alternativa","B · Alternative"),value=borrador[3] if borrador else "",max_chars=500)
+                inicio=a.date_input(tr("Inicio","Start"),value=hoy)
+                fin=b.date_input(tr("Revisión","Review"),value=hoy+timedelta(days=7))
+                if st.form_submit_button(tr("Guardar en la agenda","Save to calendar"),disabled=solo) and not solo:
+                    try:
+                        if crear76(p,tipo,nombre,canal,va,vb,inicio,fin,DEMO):
+                            st.session_state.pop(key+"draft",None)
+                            recargar4()
+                        else: st.caption(tr("Esta prueba ya existe.","Test already exists."))
+                    except ValueError:
+                        st.warning(tr("Escribe un nombre, dos variantes distintas y una revisión posterior al inicio.",
+                                      "Enter a name, distinct variants and a review date after the start."))
+            if borrador and st.button(tr("Descartar borrador","Discard draft"),key=key+"discard"):
+                st.session_state.pop(key+"draft",None)
+                st.rerun()
+            return
+        r=mapa[sel]
+        st.caption(f"{r['kind']} · {r['channel']} · {r['start']} → {r['end']}")
+        datos=tasas76(r)
+        if datos:
+            ta,tb,delta=datos
+            st.markdown(f"**A {ta:.2f} % · B {tb:.2f} %** · B − A {delta:+.2f} pp")
+            st.caption(tr("Diferencia observada en puntos porcentuales. Repite la prueba antes de decidir. Las audiencias y el tamaño de la muestra pueden alterar el resultado.",
+                          "Observed difference in percentage points. Retest before deciding. Audience and sample size can affect results."))
+        else:
+            st.caption(tr("Faltan visitas en una o ambas versiones para comparar.","Both versions need visits to compare."))
+        st.caption(tr("Introduce totales acumulados por variante. Cuenta solo altas de la misma cohorte de visitas. Estos datos no se suman a tus campañas.",
+                      "Enter totals per version. Count only additions from the same visit cohort. Trials do not change campaign totals."))
+        with st.form(key+sel):
+            nums=[]
+            for j,col in enumerate(st.columns(2)):
+                letra="AB"[j]
+                col.text(letra+" · "+r[letra.lower()])
+                for i,label in enumerate((tr("Visitas únicas","Unique visits"),"Wishlists")):
+                    nums.append(col.number_input(label+" "+letra,0,10**9,value=r["counts"][2*j+i],key=sel+letra+str(i)))
+            if st.form_submit_button(tr("Actualizar comparación","Update comparison"),disabled=solo or str(hoy)<r["start"]) and not solo:
+                if nums[1]>nums[0] or nums[3]>nums[2]:
+                    st.warning(tr("Las wishlists no pueden superar las visitas.","Wishlists cannot exceed visits."))
+                else:
+                    r["counts"]=nums
+                    recargar4()
+        filas=[]
+        for x in pruebas:
+            tasas=tasas76(x)
+            filas.append([x["name"],x["kind"],x["channel"],x["start"],x["end"],x["a"],x["b"],*x["counts"],*(tasas or [None]*3)])
+        df=pd.DataFrame(filas,columns=["Prueba","Tipo","Canal","Inicio","Revisión","A","B","Visitas A","WL A","Visitas B","WL B","A %","B %","B − A pp"])
+        st.download_button(tr("Descargar pruebas CSV","Download trials CSV"),csv66(df.round(3)),"pruebas.csv","text/csv",key=key+"csv")
+
+
+def elegir76(p,ranking,limites):
+    conocidos={identidad66(x["name"],"Twitch") for x in p["v4"]["contacts"] if x["type"]=="Twitch"}
+    conocidos.update(p["canales"])
+    return ranking[ranking.Media.between(*limites)&~ranking.Canal.str.casefold().isin(conocidos)].copy()
+
+
+def contactar76(p,logins,camp):
+    if lectura66(p) or not -1<=camp<len(p["v4"]["campaigns"]): return 0
+    n=0
+    for login in logins:
+        login=identidad66(login,"Twitch")
+        if not re.fullmatch(r"[a-z0-9_]{1,30}",login): continue
+        if contacto4(p["v4"],login,"Twitch","https://twitch.tv/"+login,p["canales"].get(login,ESTADOS[0])):
+            p["v4"]["contacts"][-1]["camp66"]=camp
+            p["canales"].setdefault(login,ESTADOS[0])
+            n+=1
+    return n
+
+
+def preparar76(uid,tipo,titulo,a,b):
+    st.session_state["prueba76_"+uid+str(DEMO)+"draft"]=(titulo[:100],tipo,a[:500],b[:500])
+    ir5(7,0)
 
 
 def campanas66(p):
@@ -6740,6 +6896,7 @@ def marketing4(p):
     with pest[4]:perfil4(p,"mh")
     if pest[0].open:
         with pest[0]:
+            panel76(p)
             campanas66(p)
     if pest[1].open:
         with pest[1]:
