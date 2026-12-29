@@ -1,4 +1,4 @@
-# INDIEPULSE V7.4. streamlit run app.py | python app.py --sync
+# INDIEPULSE V7.5. streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -4006,6 +4006,8 @@ def historial56(p):
     q=normal_texto5(b.text_input(tr("Buscar en el historial","Search history"),key="buscar56_"+uid)).strip()
     def valor(r,campo):
         texto=r[campo]
+        if campo=="before" and r["source"].startswith("Semana 7d"):
+            texto=texto.replace("wl ","Wishlists +").replace("sales ",tr("Copias +","Copies +"))
         return texto+" €" if r["kind"] in ("precio","presupuesto") and texto!="—" else texto
     def resumen(r):
         return f"{r['at'][:10]} · {etiquetas[r['kind']]} · {valor(r,'before')} → {valor(r,'after')}"
@@ -4753,6 +4755,148 @@ def panel71(p):
                 st.success("Guardado en Informes → Mis informes.")
 
 
+def enfoque75(p,hoy):
+    # Orden explícito y estable. No interpreta el calendario como una previsión de ventas.
+    if not p["confirmado"]:
+        return []
+    propuestas=[]
+    def incluir(orden,titulo,razon,i,j):
+        propuestas.append((orden,titulo,razon,i,j))
+    dias=(date.fromisoformat(p["fecha"])-hoy).days
+    hitos=tareas59(p,hoy)
+    for r in hitos:
+        if dias<0 and r["fase"]==0: continue
+        incluir(0 if r["clave"] else 4,tr(r["t"],r["en"]),
+                f"{r['fecha']:%d/%m} · "+tr(r["ayuda"],r["tip"]),5,5)
+    v=p["v4"]
+    deficit=v["burn"]-v["inflow"]
+    if deficit>0 and v["cash"]<deficit*v["months"]:
+        incluir(1,tr("Revisar gastos antes de comprometer más presupuesto","Review costs before committing more funds"),
+                tr("Caja al ritmo actual","Runway at current rate")+f" · {v['cash']/deficit:.1f} / {v['months']} "+tr("meses","months"),5,1)
+    if dias>=7:
+        n,meta=meta59(p,hoy)
+        if meta:
+            serie=ventana_wl_6p(p,hoy)
+            if not serie or (hoy-serie[-1][0]).days>7 or serie[-1][1]!=p["wishlists"]:
+                incluir(2,tr("Actualizar la medición de wishlists","Update the wishlist baseline"),
+                        tr("Falta una medición reciente que coincida con tu ficha.","A recent reading matching the project is missing."),5,3)
+            incluir(3,tr("Probar una llamada a la acción en el tráiler","Test a trailer call to action"),
+                    tr(f"Para seguir el ritmo hacia {p['objetivo']:,}, busca sumar {meta:,} wishlists en {n} días. Mide los clics del enlace a Steam.",
+                       f"To stay on pace for {p['objetivo']:,}, aim for {meta:,} more wishlists in {n} days. Track Steam link clicks."),7,0)
+    elif dias<=0:
+        incluir(2,tr("Revisar fricciones tras el estreno","Review post-launch friction"),
+                tr(f"{p['ventas']:,} copias registradas. Contrasta las incidencias de soporte con las reseñas de tu juego.",
+                   f"{p['ventas']:,} recorded sales. Compare support issues with your game reviews."),5,0)
+    else:
+        incluir(2,tr("Comprobar el enlace de compra y el horario de salida","Check purchase links and release time"),
+                tr(f"Quedan {dias} días para el estreno.",f"{dias} days until release."),5,5)
+    if dias>0:
+        incluir(5,tr("Validar la diferencia frente a tus rivales","Test your differentiator"),
+                tr("Enseña diez segundos de juego sin título y pregunta qué lo distingue del referente más cercano.",
+                   "Show ten seconds of untitled gameplay and ask what distinguishes it from the closest rival."),1,0)
+    return sorted(propuestas,key=lambda r:r[0])[:3]
+
+
+def contraste75(p,cat):
+    tags=set(normal41(p["etiquetas"]))-BASIC41
+    for hijo,padre in (("Survival Horror","Horror"),("Psychological Horror","Horror"),("Online Co-Op","Co-op"),("Local Co-Op","Co-op")):
+        if hijo in tags: tags.discard(padre)
+    if len(tags)<2:
+        return tr("Usa al menos dos etiquetas específicas para comparar tu propuesta.","Choose at least two specific tags to compare your concept.")
+    if not {"tags","app_id","nombre"}<=set(cat) or cat.empty:
+        return tr("Catálogo no disponible.","Catalog unavailable.")
+    df=solo_juegos(cat[["nombre","app_id","tags"]],"nombre").dropna(subset=["nombre","app_id"])
+    df=df[df.nombre.str.strip().str.casefold()!=p["nombre"].strip().casefold()].drop_duplicates("app_id")
+    conteo=df.tags.map(lambda t:len(tags.intersection(normal41(t))))
+    comunes=int((conteo>0).sum())
+    iguales=int((conteo==len(tags)).sum())
+    if comunes<10:
+        return tr(f"Solo {comunes} juegos afines. Se necesitan diez para comparar la combinación.",f"Only {comunes} related games. Ten are required to compare tag combinations.")
+    cadena=" + ".join(sorted(tags))
+    return tr(f"De {comunes} juegos que comparten alguna etiqueta específica, {iguales} reúnen toda la combinación ({cadena}).",
+              f"Of {comunes} games sharing a specific tag, {iguales} match the whole combination ({cadena}).")+" "+tr(
+              "Las etiquetas pueden estar incompletas. Una combinación poco frecuente no garantiza originalidad ni demanda.",
+              "Tags can be incomplete. A rare combination does not guarantee originality or demand.")
+
+
+def ciclo75(p,demo):
+    historial=p["v4"]["decisions"]
+    origen="Semana 7d"+(" · DEMO" if demo else "")
+    inicio=next((x for x in reversed(historial) if x["source"]==origen and x["kind"]=="manual" and re.fullmatch(r"(wl|sales) [1-9][0-9]{0,8}",x["before"])),None)
+    if not inicio: return None,None
+    cierre=next((x for x in reversed(historial) if x["source"]=="Revisión 7d · "+inicio["id"] and x["kind"]=="manual"),None)
+    return inicio,cierre
+
+
+def avance75(p,r,cierre,hoy):
+    campo,meta=r["before"].split()
+    fecha=datetime.fromisoformat(r["at"]).date()
+    actual=cierre[campo] if cierre else p["wishlists" if campo=="wl" else "ventas"]
+    fin=datetime.fromisoformat(cierre["at"]).date() if cierre else hoy
+    delta=actual-r[campo]
+    unidad="wishlists" if campo=="wl" else tr("copias","copies")
+    texto=f"{r[campo]:,} → {actual:,} {unidad} ({delta:+,}) · "+tr("Meta","Target")+f" +{int(meta):,} · "+tr(f"{(fin-fecha).days} días",f"{(fin-fecha).days} days")
+    if cierre:
+        texto+=" · "+(tr("Meta alcanzada","Target reached") if delta>=int(meta) else tr("Por debajo de la meta","Below target"))
+    return texto,fecha+timedelta(days=7)
+
+
+def guardar75(p,demo,hoy,titulo="",campo="",meta=0,nota="",ciclo=None):
+    if lectura66(p) or not p["confirmado"]: return False
+    r,c=ciclo75(p,demo)
+    if ciclo:
+        if not r or c or ciclo!=r["id"] or hoy<avance75(p,r,c,hoy)[1] or not nota.strip(): return False
+        registro56(p,"manual","Revisión 7d · "+r["id"],r["after"],avance75(p,r,None,hoy)[0],nota.strip()[:1000])
+    else:
+        if (r and not c) or not titulo.strip() or campo not in ("wl","sales") or type(meta)!=int or not 1<=meta<=999999999: return False
+        registro56(p,"manual","Semana 7d"+(" · DEMO" if demo else ""),f"{campo} {meta}",titulo.strip()[:200],nota[:1000])
+    return True
+
+
+def asesor75(p,hoy):
+    k="foco75_"+p["v4"]["uid"]+str(DEMO)
+    r,c=ciclo75(p,DEMO)
+    activo=r and not c
+    with st.expander(tr("Prioridad de la semana","Weekly focus")+(" · DEMO" if DEMO else ""),expanded=bool(activo)):
+        if not p["confirmado"]:
+            st.caption(tr("Confirma la ficha para personalizar las prioridades.","Confirm your project to personalize priorities."))
+            enlace5(st,5,0,k+"cfg")
+            return
+        solo=lectura66(p)
+        if st.checkbox(tr("Comparar la propuesta con el catálogo","Compare concept with catalog"),key=k+"contrast"):
+            st.write(contraste75(p,df_cat))
+            st.caption(tr("Prueba con jugadores qué diferencia recuerdan después de ver tu tráiler.","Ask players what difference they remember after seeing your trailer."))
+        if r:
+            resumen,plazo=avance75(p,r,c,hoy)
+            st.text(r["after"])
+            st.caption(resumen)
+            if c:
+                st.text(c["note"])
+            else:
+                st.caption(tr("Revisión a partir del ","Review from ")+plazo.strftime("%d/%m/%Y")+" UTC")
+                if hoy>=plazo:
+                    st.caption(tr("Actualiza primero las cifras en Mi proyecto. El cambio abarca todo el tiempo transcurrido y no demuestra causalidad.",
+                                  "Update Project metrics first. The change spans all elapsed days and does not prove causation."))
+                    nota=st.text_input(tr("Qué aprendiste y qué harás después","What you learned and your next step"),max_chars=400,key=k+r["id"])
+                    if st.button(tr("Cerrar y guardar resultado","Close and save result"),key=k+"fin",disabled=solo or not nota.strip()):
+                        if guardar75(p,DEMO,hoy,nota=nota,ciclo=r["id"]): recargar4()
+                enlace5(st,5,0,k+"edit",tr("Actualizar cifras","Update figures"))
+                return
+        opciones=enfoque75(p,hoy)
+        st.caption(tr("Primero hitos críticos y caja, después captación y pruebas. Elige una acción para los próximos siete días.",
+                      "Critical milestones and cash come first, then acquisition and tests. Pick one action for seven days."))
+        eleccion=st.selectbox(tr("Acción recomendada","Suggested action"),[o[1] for o in opciones],key=k+"task")
+        _,titulo,motivo,i,j=next(o for o in opciones if o[1]==eleccion)
+        st.write(motivo)
+        enlace5(st,i,j,k+"go")
+        a,b=st.columns(2)
+        n,meta=meta59(p,hoy)
+        campo=a.selectbox(tr("Indicador","Metric"),["wl","sales"],index=int(n==0),format_func=lambda x:"Wishlists" if x=="wl" else tr("Copias","Copies"),key=k+"metric")
+        incremento=b.number_input(tr("Aumento objetivo","Target increase"),1,999999999,value=min(meta,999999999) if campo=="wl" and n==7 and meta else None,step=1,key=k+campo)
+        if st.button(tr("Fijar prioridad durante 7 días","Set focus for 7 days"),key=k+"start",disabled=solo or not incremento):
+            if guardar75(p,DEMO,hoy,titulo,campo,incremento,motivo): recargar4()
+
+
 def studio():
     p=proyecto
     ficha,tesoro,sim,wishes,pr,checklist,decisiones,files,estudio=tabs5(5)
@@ -4770,6 +4914,8 @@ def studio():
                               "No reviews. Before launch, save them in Home → How to improve readiness."))
         historial56(p)
     with checklist:
+        if checklist.open:
+            asesor75(p,datetime.now(timezone.utc).date())
         ruta()
     with sim:
         st.metric(tr("Presupuesto","Budget"),f"{p['presupuesto']:,.0f} €")
@@ -5181,6 +5327,13 @@ def ampliar63(p,fuentes,acciones,hoy,opciones):
                 acciones.insert(0,("Lanzamiento","Alto","Resuelve primero el hito crítico vencido o que vence hoy. Verifica el resultado en el checklist.",["L1","P2"]))
             else:
                 acciones.append(("Lanzamiento","Revisar","Asigna responsable y fecha a los hitos pendientes.",["L1"]))
+    if "Prioridad semanal" in opciones:
+        r,c=ciclo75(p,DEMO)
+        if r:
+            resumen,plazo=avance75(p,r,c,hoy)
+            detalle=("Cerrada · "+c["note"][:400]) if c else ("En curso · revisar desde "+str(plazo))
+            add("S1",r["at"][:10]+" · "+r["after"]+" · "+resumen+" · "+detalle,"My Studio · Checklist")
+            acciones.append(("Semana","Revisar","Usa lo aprendido para elegir la siguiente prueba." if c else "Actualiza el indicador y revisa el resultado desde "+str(plazo)+". No atribuyas el cambio a una sola acción.",["S1"]))
     if "Decisiones" in opciones:
         decisiones=sorted((r for r in v["decisions"] if datetime.fromisoformat(r["at"]).date()<=hoy),key=lambda r:r["at"])
         for j,r in enumerate(reversed(decisiones[-3:]),1):
@@ -5317,15 +5470,17 @@ def informe_6p(p,fuentes,acciones,hoy):
 
 
 def respuesta_local_6p(pregunta,acciones,fuentes):
-    temas={"Tesorería":"tesorer|caja|runway|liquidez","Preparación":"preparaci|revisi[oó]n|readiness","Decisiones":"decisi[oó]n|decisiones|decid","Lanzamiento":"lanzamiento|hito|checklist|prioridad","Memoria":"recuerd|memoria","Precio":"precio|pvp|cobrar|costar","Recuperación":"copias|coste|presupuesto|recuper|venta|rentab",
+    temas={"Semana":"semana|weekly|esta prioridad","Tesorería":"tesorer|caja|runway|liquidez","Preparación":"preparaci|revisi[oó]n|readiness","Decisiones":"decisi[oó]n|decisiones|decid","Lanzamiento":"lanzamiento|hito|checklist|prioridad","Memoria":"recuerd|memoria","Precio":"precio|pvp|cobrar|costar","Recuperación":"copias|coste|presupuesto|recuper|venta|rentab",
            "Visibilidad":"wishlist|visibilidad|deseos","Competencia":"rival|compet|referente",
            "Tendencia":"evoluci|twitch|tendencia|históric|jugador"}
     tema=next((k for k,v in temas.items() if re.search(v,pregunta,re.I)),None)
-    prefijos={"Tesorería":"T","Preparación":"R","Decisiones":"E","Lanzamiento":"L","Memoria":"N","Precio":"C0","Recuperación":"F","Visibilidad":"W","Competencia":"C","Tendencia":("H","D")}
+    prefijos={"Semana":"S1","Tesorería":"T","Preparación":"R","Decisiones":"E","Lanzamiento":"L","Memoria":"N","Precio":"C0","Recuperación":"F","Visibilidad":"W","Competencia":"C","Tendencia":("H","D")}
     refs=["P1","P2"]
     if tema:
         refs.extend([k for k in fuentes if k.startswith(prefijos[tema])][:5])
     seleccion=[a for a in acciones if a[0]==tema or (tema=="Competencia" and a[0]=="Diferenciación")]
+    if tema=="Semana" and not seleccion:
+        seleccion=[("Semana","Revisar","Fija una prioridad en My Studio → Checklist y activa Prioridad semanal en Contexto adicional.",["P1"])]
     if tema=="Tesorería" and not seleccion:
         seleccion=[("Tesorería","Revisar","Contrasta el saldo previsto con los gastos pendientes.",["T1"]) if "T1" in fuentes else ("Tesorería","Por medir","Registra caja, gasto mensual y meses pendientes en My Studio.",["P2"])]
     if tema=="Memoria" and any(k.startswith("N") for k in fuentes):
@@ -5349,7 +5504,7 @@ def copiloto():
     lectura=st.session_state.get("roles4",{}).get(uid)=="read"
     with ask:
         st.caption("Elige el contexto antes de preguntar. Para añadir históricos, activa la consulta en Competidores.")
-        opciones=st.multiselect(tr("Contexto adicional","Additional context"),["Notas","Conversación","Informes","Calendario","Último cruce","Recuerdos","Decisiones","Revisiones"],
+        opciones=st.multiselect(tr("Contexto adicional","Additional context"),["Notas","Conversación","Informes","Calendario","Último cruce","Recuerdos","Decisiones","Revisiones","Prioridad semanal"],
             default=[],key=f"opciones6_{uid}")
         especialista=st.selectbox(tr("Especialista","Specialist"),list(ROLES4))
         st.caption(tr(f"{len(recuerdos63(p))}/8 recuerdos fijados. Activa Recuerdos, Decisiones o Revisiones para usarlos. Las conversaciones e informes anteriores pueden contener información ya citada.",
