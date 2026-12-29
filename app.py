@@ -1,4 +1,4 @@
-APP_VERSION = "8.0"  # INDIEPULSE · streamlit run app.py | python app.py --sync
+APP_VERSION = "8.1"  # INDIEPULSE · streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -2528,6 +2528,133 @@ def curva74(df,mult,neto,meta):
         copias=round(n*mult)
         filas.append((int(100*q),round(n,1),copias,round(float(neto*copias),2),round(float(neto*copias-meta),2)))
     return filas
+
+
+def base81(p,hoy):
+    fecha=date.fromisoformat(p["fecha"])
+    v=p["v4"]
+    if not p["confirmado"]: return None,"Confirma la ficha para usar las cifras de My Studio."
+    if fecha<=hoy:
+        if v["w_base"]>0:
+            return v["w_base"],"Wishlists al lanzamiento registradas en My Studio."
+        return None,"Falta el total de wishlists al lanzamiento en My Studio → Wishlists."
+    puntos=ventana_wl_6p(p,hoy)
+    if len(puntos)<2 or (hoy-puntos[-1][0]).days>7 or puntos[-1][1]!=p["wishlists"]:
+        return None,"Registra dos mediciones de wishlists en 30 días. La última debe coincidir con la ficha y tener como máximo 7 días."
+    inicio,fin=puntos[0],puntos[-1]
+    dias=(fecha-fin[0]).days
+    ritmo=(fin[1]-inicio[1])/(fin[0]-inicio[0]).days
+    return max(0,round(fin[1]+dias*ritmo)),f"{inicio[0]} → {fin[0]} · {len(puntos)} mediciones · {ritmo:+.2f} WL/día · extrapolación lineal de {dias} días hasta {fecha}."
+
+
+def ventas81(base,semana,anual,otras,variacion,unidad,objetivo):
+    from fractions import Fraction as F
+    if not (type(base)==int and type(otras)==int and min(base,otras)>=0 and
+            0<semana<=anual<=100 and 0<=variacion<100 and unidad>0 and objetivo>0):
+        raise ValueError("Supuestos de venta inválidos")
+    unidad=F(str(unidad))
+    umbral=math.ceil(F(str(objetivo))/unidad)
+    filas=[]
+    for factor in (100-variacion,100,100+variacion):
+        s,a=[min(F(1),F(str(t))*F(str(factor))/10000) for t in (semana,anual)]
+        semana_wl=math.floor(base*s)
+        anual_wl=math.floor(base*a)
+        copias=anual_wl+otras
+        necesario=math.ceil(max(0,umbral-otras)/a)
+        filas.append(dict(semana=float(s*100),anual=float(a*100),s1=semana_wl,wl=anual_wl,
+                          total=copias,neto=float(copias*unidad),saldo=float(copias*unidad-objetivo),
+                          faltan=max(0,umbral-copias),meta=necesario,brecha=max(0,necesario-base)))
+    return umbral,filas
+
+
+def panel81(p,precio,mix,regional,iva,objetivo,semana,anual):
+    k="ventas81_"+p["v4"]["uid"]
+    with st.expander(tr("Previsión de ventas · semana 1 y año 1","Sales forecast · week 1 and year 1"),
+                     key=k+"panel",on_change="rerun") as panel:
+        if not panel.open: return
+        hoy=datetime.now(timezone.utc).date()
+        if precio<=0 or objetivo<=0 or sum(mix)!=100 or anual<semana:
+            st.info(tr("Revisa el PVP, las conversiones y la mezcla de ventas en el simulador superior.",
+                       "Check price, conversions and sales mix above."))
+            return
+        sugerida,origen=base81(p,hoy)
+        opciones=["manual"]
+        if sugerida is not None: opciones.insert(0,"studio")
+        if p["objetivo"]>0: opciones.append("goal")
+        modos=tr({"manual":"Introducir cifra","studio":"My Studio","goal":"Simular mi meta"},
+                 {"manual":"Manual input","studio":"My Studio","goal":"Simulate my target"})
+        a,b=st.columns(2)
+        modo=a.selectbox(tr("Base de wishlists","Wishlist source"),opciones,format_func=modos.get,key=k+"source")
+        if modo=="manual":
+            base=b.number_input(tr("Wishlists al estreno","Launch wishlists"),0,value=None,key=k+"base")
+            fuente="Wishlists manuales."
+            if sugerida is None: st.caption(origen)
+        else:
+            base=sugerida if modo=="studio" else p["objetivo"]
+            fuente=origen if modo=="studio" else "Meta hipotética del proyecto. No se ha estimado la captación."
+            b.metric(tr("Wishlists al estreno","Launch wishlists"),f"{base:,}")
+            st.caption(fuente)
+        if base is None: return
+        a,b=st.columns(2)
+        otras=a.number_input(tr("Otras compras en el año 1","Other purchases in year 1"),0,10**10,value=0,key=k+"other",
+            help=tr("Solo compras de personas que no estaban en las wishlists previas. Usa cero si no tienes una estimación independiente.",
+                    "Only buyers outside the pre-launch wishlist group. Leave at zero if unknown."))
+        variacion=b.slider(tr("Variación relativa de la conversión (%)","Relative conversion variation (%)"),5,75,25,5,key=k+"range")
+        cfg,valido=supuestos65(p)
+        a,b=st.columns(2)
+        ref=a.number_input(tr("Devoluciones (%)","Refunds (%)"),0,100,value=cfg["devoluciones"] if valido else 0,key=k+"ref")
+        pub=b.number_input(tr("Publisher (%)","Publisher (%)"),0,100,value=cfg["publisher"] if valido else 0,key=k+"pub")
+        unidad=neto70(precio,mix,regional,iva,ref,pub)
+        if unidad<=0:
+            st.warning(tr("El ingreso medio por compra es cero. Revisa las deducciones.","Net per purchase is zero. Check deductions."))
+            return
+        umbral,filas=ventas81(base,semana,anual,otras,variacion,unidad,objetivo)
+        central=filas[1]
+        if central["faltan"]:
+            veredicto=tr(f"Faltan {central['faltan']:,} compras en el escenario central. Con la misma conversión necesitarías {central['brecha']:,} wishlists adicionales.",
+                         f"The central case falls short by {central['faltan']:,} purchases. At the same rate you need {central['brecha']:,} additional wishlists.")
+        elif filas[0]["faltan"]:
+            veredicto=tr(f"El escenario central cubre el objetivo. En el prudente faltan {filas[0]['faltan']:,} compras.",
+                         f"The central case covers the target. The low case needs {filas[0]['faltan']:,} more purchases.")
+        else:
+            veredicto=tr("Los tres escenarios cubren el objetivo con los supuestos actuales.","All three scenarios cover the target under these assumptions.")
+        st.markdown("**"+veredicto+"**")
+        st.caption(tr(f"Umbral anual · {umbral:,} compras · {float(unidad):.4f} € netos por compra · objetivo {objetivo:,} €",
+                      f"Annual break-even · {umbral:,} purchases · €{float(unidad):.4f} net per purchase · target €{objetivo:,}"))
+        nombres=tr(["Prudente","Central","Optimista"],["Low","Central","High"])
+        columnas=tr(["Escenario","Semana 1 · WL","Año 1 · WL","Total año 1","Neto €","Saldo €","Meta WL"],["Scenario","Week 1 · WL","Year 1 · WL","Year 1 total","Net €","Balance €","WL target"])
+        tabla=pd.DataFrame([[nombre,r["s1"],r["wl"],r["total"],round(r["neto"],2),round(r["saldo"],2),r["meta"]] for nombre,r in zip(nombres,filas)],columns=columnas)
+        st.dataframe(tabla,hide_index=True,width="stretch")
+        tasas=" · ".join(f"{nombre} {x['semana']:.3g}% / {x['anual']:.3g}%" for nombre,x in zip(nombres,filas))
+        st.caption(tr("Conversión semana 1 / año 1 · ","Week 1 / year 1 conversion · ")+tasas)
+        metodo=tr("Las columnas WL muestran compras de la lista previa. El año 1 incluye la semana 1. El total anual añade las otras compras una vez. El neto usa la mezcla anual y el saldo descuenta el objetivo. Conversiones limitadas al 100 %. Se redondean las compras hacia abajo y las metas hacia arriba. Son supuestos, sin probabilidades asignadas.",
+                  "WL columns count purchases by pre-launch wishlisters. Year 1 includes week 1. Other purchases are added once to the annual total. Net uses the yearly mix. Balance deducts the target. Rates cap at 100%. Purchases round down and targets up. Scenarios have no assigned probabilities.")
+        st.caption(metodo)
+        detalle=f"PVP {precio:.2f} € · Mezcla 0/20/35/50 % {mix} · Regional {regional}% · IVA {iva}% · Comisión 30% · Devoluciones {ref}% · Publisher {pub}%"
+        resumen=f"Base {base:,} WL · otras compras {otras:,} · conversión {semana}% / {anual}% ±{variacion}% relativo · objetivo {objetivo:,} € · umbral {umbral:,} · neto unitario {float(unidad):.4f} €"
+        informe="\n".join(["Previsión de ventas · "+("DEMO" if DEMO else "Simulación")+" · "+str(hoy)+" · "+p["nombre"],
+            fuente,resumen,detalle,veredicto,tasas,tabla.to_string(index=False),metodo])
+        a,b=st.columns(2)
+        if a.button(tr("Guardar previsión en Informes","Save forecast to Reports"),key=k+"save",
+                    disabled=lectura66(p) or informe in p["informes"]) and not lectura66(p):
+            if informe not in p["informes"]: p["informes"].append(informe)
+            st.success(tr("Previsión guardada. La ficha y el plan de producción se conservan.","Saved. Project and production plan unchanged."))
+        csv=tabla.copy()
+        csv["Conversión semana 1 %"]=[x["semana"] for x in filas]
+        csv["Conversión año 1 %"]=[x["anual"] for x in filas]
+        csv["Base WL"]=base
+        csv["Otras compras"]=otras
+        csv["Objetivo €"]=objetivo
+        csv["Supuestos"]=detalle
+        b.download_button(tr("Descargar previsión CSV","Download forecast CSV"),csv66(csv),"prevision_ventas.csv","text/csv",key=k+"csv")
+
+
+def ampliar81(p,fuentes,acciones,demo):
+    prefijo="Previsión de ventas · "+("DEMO" if demo else "Simulación")+" · "
+    informe=next((x for x in reversed(p["informes"]) if x.startswith(prefijo)),None)
+    if not informe: return
+    fuentes["F81"]=dict(dato=informe[:2400],fuente="Última previsión guardada · supuestos históricos, comprobar vigencia",confianza="Baja")
+    acciones.append(("Previsión","Escenario","Compara el saldo prudente y el central. Confirma la base de wishlists, el precio y el objetivo antes de utilizar esta simulación.",["F81","P2"]))
 
 
 def comercial74(p,tags,precio,mult,neto,meta):
@@ -5466,6 +5593,7 @@ def respuesta_6p(pregunta,contexto):
         "Usa solo IDs existentes. No escribas cifras en el texto, la aplicación mostrará las cifras de las fuentes. "
         "No confundas correlación y causa. Si faltan datos explica qué falta y cómo obtenerlo. "
         "Da primero una acción concreta, explica por qué y qué indicador revisar después. "
+        "F81 es una simulación histórica. No la presentes como ventas reales. Comprueba P2 y W1 antes de aplicarla. "
         "Usa V1 para evolución del proyecto, V2 a V4 para rivales y A para pruebas de marketing solo si aparecen. Cita periodos con sus referencias. "
         "No deduzcas ventas a partir del cambio de reseñas ni declares ganador de una prueba sin evidencia. "
         "Los recuerdos N son preferencias o hipótesis antiguas, nunca hechos verificados. Las decisiones E y revisiones R son históricas. "
@@ -5495,12 +5623,12 @@ def informe_6p(p,fuentes,acciones,hoy):
 
 
 def respuesta_local_6p(pregunta,acciones,fuentes):
-    temas={"Evolución":"qu[eé] (?:ha |han )?cambi|desde (?:la |mi )?(?:[uú]ltima |anterior )?revisi|evoluci[oó]n (?:del|de mi) proyecto|what changed",
+    temas={"Previsión":"previsi[oó]n de ventas|pron[oó]stico de ventas|sales forecast","Evolución":"qu[eé] (?:ha |han )?cambi|desde (?:la |mi )?(?:[uú]ltima |anterior )?revisi|evoluci[oó]n (?:del|de mi) proyecto|what changed",
            "Marketing":"prueba[s]? (?:a/b|de marketing)|variantes?|a/b|marketing|campaña","Tesorería":"tesorer|caja|runway|liquidez","Preparación":"preparaci|revisi[oó]n|readiness","Decisiones":"decisi[oó]n|decisiones|decid","Lanzamiento":"lanzamiento|hito|checklist|prioridad","Memoria":"recuerd|memoria","Precio":"precio|pvp|cobrar|costar","Recuperación":"copias|coste|presupuesto|recuper|venta|rentab",
            "Visibilidad":"wishlist|visibilidad|deseos","Competencia":"rival|compet|referente",
            "Tendencia":"evoluci|twitch|tendencia|históric|jugador|mercado","Semana":"semana|weekly|esta prioridad"}
     tema=next((k for k,v in temas.items() if re.search(v,pregunta,re.I)),None)
-    prefijos={"Evolución":"V","Marketing":("A","M2"),"Semana":"S1","Tesorería":"T","Preparación":"R","Decisiones":"E","Lanzamiento":"L","Memoria":"N","Precio":"C0","Recuperación":"F","Visibilidad":"W","Competencia":"C","Tendencia":("H","D")}
+    prefijos={"Previsión":"F81","Evolución":"V","Marketing":("A","M2"),"Semana":"S1","Tesorería":"T","Preparación":"R","Decisiones":"E","Lanzamiento":"L","Memoria":"N","Precio":"C0","Recuperación":"F","Visibilidad":"W","Competencia":"C","Tendencia":("H","D")}
     refs=["P1","P2"]
     if tema:
         refs.extend([k for k in fuentes if k.startswith(prefijos[tema])][:5])
@@ -5510,6 +5638,8 @@ def respuesta_local_6p(pregunta,acciones,fuentes):
         seleccion=prioridad80(acciones)
         refs=[]
         tema="Prioridad"
+    if tema=="Previsión" and not seleccion:
+        seleccion=[("Previsión","Por medir","Guarda la previsión en Benchmark → Simulador y activa Previsión de ventas en Contexto adicional.",["P2"])]
     if tema=="Evolución" and not seleccion:
         seleccion=[("Evolución","Por medir","Abre ¿Qué ha cambiado en mi proyecto?, guarda una revisión y activa Evolución en Contexto adicional. Hace falta una revisión de un día anterior.",["P2"])]
     if tema=="Marketing" and not seleccion:
@@ -5675,7 +5805,7 @@ def copiloto():
     lectura=st.session_state.get("roles4",{}).get(uid)=="read"
     with ask:
         st.caption("Elige el contexto antes de preguntar. Para añadir históricos, activa la consulta en Competidores.")
-        opciones=st.multiselect(tr("Contexto adicional","Additional context"),["Notas","Conversación","Informes","Calendario","Último cruce","Recuerdos","Decisiones","Revisiones","Prioridad semanal","Evolución","Pruebas de marketing"],
+        opciones=st.multiselect(tr("Contexto adicional","Additional context"),["Notas","Conversación","Informes","Calendario","Último cruce","Recuerdos","Decisiones","Revisiones","Prioridad semanal","Evolución","Pruebas de marketing","Previsión de ventas"],
             default=[],key=f"opciones6_{uid}")
         especialista=st.selectbox(tr("Especialista","Specialist"),list(ROLES4))
         st.caption(tr(f"{len(recuerdos63(p))}/8 recuerdos fijados. Activa Recuerdos, Decisiones o Revisiones para usarlos. Las conversaciones e informes anteriores pueden contener información ya citada.",
@@ -5746,6 +5876,8 @@ def copiloto():
     with risk:
         fuentes,acciones=diagnostico_6p(p,rivales,series,hoy)
         ampliar63(p,fuentes,acciones,hoy,opciones)
+        if "Previsión de ventas" in opciones:
+            ampliar81(p,fuentes,acciones,DEMO)
         if "Pruebas de marketing" in opciones:
             resultados80(p,hoy,fuentes,acciones)
     with ask:
@@ -8704,7 +8836,7 @@ def normal_texto5(t):
 @st.dialog("INDIEPULSE // SEARCH")
 def buscar5():
     q=normal_texto5(st.text_input(tr("Buscar herramienta, juego o informe","Search tools, games or reports"),key="buscar_texto5",placeholder=tr("Presupuesto, streamers, reseñas…","Budget, streamers, reviews…"))).strip()
-    sinonimos={(1,1):"steam review intelligence opiniones reviews reseñas", (1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,4):"validador validar idea concepto game idea validator indiePulse score", (2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"game validation validar idea titulo concepto presupuesto equipo fecha crear juego importar", (5,8):"studio manager estudio cartera proyectos recursos calendario conjunto inversion prioridades roi capacidad equipo conflictos asignaciones portfolio",(5,2):"simulador empresarial contratacion retraso marketing publisher anticipo flujo caja escenarios personal runway studio simulator cash flow",(5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,0):"marketing manager campanas roi coste wishlist gasto rentabilidad atribucion",(7,1):"crm marketing manager contactos streamers directorio claves creadores influencers recordatorios seguimiento correo inventario steam",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
+    sinonimos={(1,1):"steam review intelligence opiniones reviews reseñas", (1,3):"auditoria ficha pagina steam score descripcion borrador capsula trailer capturas store audit",(4,5):"radar competidores rivales amenazas inteligencia competitiva seguimiento historial comercial emergentes descuentos cambios precio rival competencia competitors",(0,0):"diagnostico viabilidad plan semanal director estrategia semana weekly plan preparar lanzamiento preparacion readiness revisiones nota puntuacion historial de preparacion riesgos estudio fijar atajos herramientas favoritos accesos viability health",(1,4):"previsión prevision de ventas pronostico forecast quest mode ventas rebajas precio precios pvp comparar comparativa descuentos rentabilidad roi iva monte carlo", (1,2):"streamers contactos",(1,0):"vs mode competidores steam",(2,4):"validador validar idea concepto game idea validator indiePulse score", (2,3):"detector de oportunidades demanda creciente saturacion peticiones jugadores tendencias 30 90 dias opportunity detector",(2,0):"score arcade diagnostico filtros precio maximo minimo resenas",(3,4):"steam etiquetas", (5,0):"game validation validar idea titulo concepto presupuesto equipo fecha crear juego importar", (5,8):"studio manager estudio cartera proyectos recursos calendario conjunto inversion prioridades roi capacidad equipo conflictos asignaciones portfolio",(5,2):"simulador empresarial contratacion retraso marketing publisher anticipo flujo caja escenarios personal runway studio simulator cash flow",(5,1):"tesoreria caja runway gasto presupuesto costes dinero", (5,5):"preparacion hoja de ruta checklist tareas hitos lanzamiento calendario plazos demo trailer wishlist seguimiento release launch",(5,6):"historial cambios estrategia decisiones history precio motivos",(5,7):"exportar importar copia studio.json recuperar",(6,0):"ia chat contexto adicional inteligencia artificial estrategia confianza evidencias", (6,1):"recuerdos memoria notas decisiones fijadas", (7,0):"marketing manager campanas roi coste wishlist gasto rentabilidad atribucion",(7,1):"crm marketing manager contactos streamers directorio claves creadores influencers recordatorios seguimiento correo inventario steam",(8,1):"pptx pitch pdf powerpoint presentacion",(9,0):"guardar respuestas dossier guardar ultima respuesta historial", (11,1):"reglas avisos"}
     opciones=list(dict.fromkeys(buscar60(q,sinonimos)))
     if not q:
         st.caption(tr("Fija tus herramientas en Inicio → Personalizar inicio. Busca también por AppID.",
@@ -9708,6 +9840,7 @@ elif seccion == "1P // BENCHMARK":
                                                "Wishlists previas": [wl_sem, wl_anual]}), hide_index=True)
                 if valido:
                     st.info(plan)
+            panel81(proyecto,precio_objetivo,mix,regional,iva_medio_pct,meta_presupuesto,semana,anual)
             if valido and precio_objetivo>0:
                 comercial74(proyecto,tags_proyecto,precio_objetivo,escenario_mult,neto70(precio_objetivo,mix,regional,iva_medio_pct),meta_presupuesto)
                 panel_pvp53(proyecto,precio_objetivo,mix,regional,iva_medio_pct,meta_presupuesto,semana,anual,unidades_previstas)
