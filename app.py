@@ -1,4 +1,4 @@
-# INDIEPULSE V7.5. streamlit run app.py | python app.py --sync
+APP_VERSION = "7.5"  # INDIEPULSE · streamlit run app.py | python app.py --sync
 import re
 import json
 from html.parser import HTMLParser
@@ -7666,7 +7666,7 @@ def cabecera73():
         buscar,modo,avisos,perfil=st.columns([5,4,1,1],vertical_alignment="center")
         if buscar.button(tr("Buscar en IndiePulse","Search IndiePulse"),key="find5",shortcut="Ctrl+K",icon=":material/search:",width="stretch"):
             buscar5()
-        modo.html('<div class="modo73">'+("Demo · "+tr("Datos simulados","Sample data") if DEMO else "INDIEPULSE · v7.3")+'</div>')
+        modo.html('<div class="modo73">'+("Demo · "+tr("Datos simulados","Sample data") if DEMO else f"INDIEPULSE · v{APP_VERSION}")+'</div>')
         avisos.button(" ",icon=":material/notifications:",key="bell73",on_click=ir5,args=(11,0),help=tr("Alertas","Alerts"))
         if perfil.button(f"P{indice+1}",key="perfil73",help=tr("Mis proyectos","Projects")):
             proyectos73()
@@ -8093,7 +8093,7 @@ def interfaz4():
             st.toggle(tr("Avanzado","Advanced"),key="advanced5",help=tr("Abre detalles y filtros por defecto.","Expand details and filters by default."))
             if st.button(tr("Modo guiado","Guided mode"),icon=":material/flag:",width="stretch"):
                 iniciar5()
-            st.caption(f"v7.3 · Steam + Twitch + BigQuery · {df_cat.app_id.nunique():,} / {df_pulso.app_id.nunique():,} · Sync {sync_txt}")
+            st.caption(f"v{APP_VERSION} · Steam + Twitch + BigQuery · {df_cat.app_id.nunique():,} / {df_pulso.app_id.nunique():,} · Sync {sync_txt}")
             style=st.selectbox("Tema / Theme",["Arcade","Studio Dark","Studio Light"],key="tema4")
             st.selectbox("Idioma / Language",["ES","EN"],key="locale")
             st.toggle("A+",key="modo_lectura_aplus",help="Modo lectura limpia sin scanlines ni fuentes pixel")
@@ -9828,4 +9828,4 @@ elif seccion == "4P // RADAR VIVO":
 
 if persistir4() and st.session_state.get("ready4"):
     if st.session_state.roles4.get(proyecto["v4"]["uid"])!="read":
-        st.sidebar.caption(tr("✓ Cambios guardados","✓ Saved")) 
+        st.sidebar.caption(tr("✓ Cambios guardados","✓ Saved"))
